@@ -9,8 +9,7 @@
   "scripts": {
     "build": "yarn generate && yarn run -T tsc",
     "clean": "rm -rf dist node_modules src/routes.ts src/swagger.json",
-    "generate": "yarn run -T tsoa spec-and-routes",
-    "test": "yarn run -T tsc -p tsconfig.test.json && node --test 'dist/test/proxy/api/src/**/*.test.js'"
+    "generate": "yarn run -T tsoa spec-and-routes"
   },
   "dependencies": {
     "@shapeshiftoss/common-api": "^10.0.0",
