@@ -46,7 +46,7 @@ type MessageResponse struct {
 type Connection struct {
 	clientID        string
 	conn            *websocket.Conn
-	doneChan        chan interface{}
+	doneChan        chan struct{}
 	handler         Registrar
 	manager         *Manager
 	msgChan         chan []byte
@@ -60,7 +60,7 @@ func NewConnection(conn *websocket.Conn, handler Registrar, manager *Manager) *C
 	c := &Connection{
 		clientID:        uuid.NewString(),
 		conn:            conn,
-		doneChan:        make(chan interface{}),
+		doneChan:        make(chan struct{}),
 		handler:         handler,
 		manager:         manager,
 		msgChan:         make(chan []byte),
@@ -181,12 +181,16 @@ func (c *Connection) read() {
 		case "unsubscribe":
 			logger.Debugf("Unsubscribe: clientID: %s, subscriptionID: %s, addresses: %v", c.clientID, r.SubscriptionID, r.Data.Addresses)
 			if r.SubscriptionID != "" {
-				delete(c.subscriptionIDs, r.SubscriptionID)
+				if len(r.Data.Addresses) == 0 {
+					delete(c.subscriptionIDs, r.SubscriptionID)
+				}
 				c.handler.Unsubscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
 			} else {
 				subscriptionIDs := maps.Keys(c.subscriptionIDs)
 				for subscriptionID := range subscriptionIDs {
-					delete(c.subscriptionIDs, subscriptionID)
+					if len(r.Data.Addresses) == 0 {
+						delete(c.subscriptionIDs, subscriptionID)
+					}
 					c.handler.Unsubscribe(c.clientID, subscriptionID, r.Data.Addresses, c.msgChan)
 				}
 			}
