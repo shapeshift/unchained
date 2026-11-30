@@ -44,8 +44,8 @@ export class Registry {
   }
 
   private static fromId(id: string): { clientId: string; subscriptionId: string } {
-    const [clientId, subscriptionId] = id.split(':')
-    return { clientId, subscriptionId }
+    const separator = id.indexOf(':')
+    return { clientId: id.slice(0, separator), subscriptionId: id.slice(separator + 1) }
   }
 
   getAddresses(): Array<string> {
@@ -107,9 +107,6 @@ export class Registry {
       // unregister address from client
       this.clients[id].delete(address)
 
-      // delete client from registery if no addresses are registered anymore
-      if (!this.clients[id].size) delete this.clients[id]
-
       if (this.addresses[address]) {
         // unregister client from address
         this.addresses[address].delete(id)
@@ -131,6 +128,9 @@ export class Registry {
         unregister(id, address)
       }
     }
+
+    // delete client from registery if no addresses are registered anymore
+    if (!this.clients[id].size) delete this.clients[id]
 
     return unsubscribedAddresses
   }
