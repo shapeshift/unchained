@@ -10,8 +10,7 @@ const UPSTREAM_TIMEOUT_MS = 10_000
 // about 4x the largest body clients fetch (coingecko coins/list with platforms)
 const MAX_UPSTREAM_RESPONSE_BYTES = 16 * MB
 
-// Only the body type and upstream freshness hints are forwarded, so account and infrastructure headers never reach callers
-const FORWARDED_HEADERS = new Set(['content-type', 'cache-control'])
+const FORWARDED_HEADERS = new Set(['content-type', 'cache-control', 'date', 'age'])
 
 export const pickForwardedHeaders = (headers: object): Record<string, string> =>
   Object.fromEntries(Object.entries(headers).filter(([key]) => FORWARDED_HEADERS.has(key.toLowerCase())))
