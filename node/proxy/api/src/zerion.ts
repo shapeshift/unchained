@@ -10,6 +10,8 @@ const ZERION_API_KEY = process.env.ZERION_API_KEY
 if (!ZERION_API_KEY) throw new Error('ZERION_API_KEY env var not set')
 
 const CACHE_TTL_MS = 60_000
+// tokens zerion has no data for are requested on every portfolio load, but some gain charts later
+const NOT_FOUND_CACHE_TTL_MS = 60 * 60_000
 const UNKNOWN_CACHE_TTL_MS = 24 * 60 * 60_000
 const MAX_UNKNOWN_CACHE_ENTRIES = 50_000
 const MAX_FUNGIBLE_CACHE_ENTRIES = 50_000
@@ -58,6 +60,11 @@ export class Zerion {
       this.responseCache.set(url, { status, headers, data }, CACHE_TTL_MS)
       forwardResponse(res, { status, headers, data })
     } catch (err) {
+      if (isAxiosError<Buffer>(err) && err.response?.status === 404) {
+        const { status, headers, data } = err.response
+        this.responseCache.set(url, { status, headers, data }, NOT_FOUND_CACHE_TTL_MS)
+      }
+
       forwardError(res, err, this.logger)
     }
   }
