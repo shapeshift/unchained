@@ -15,7 +15,7 @@ import {
   handleError,
 } from '../../../common/api/src' // unable to import models from a module with tsoa
 import { Account, API, EstimateFeesBody, PriorityFees, TokenDetails, TokenBalance, Tx, TxHistory } from './models'
-import { axiosNoRetry, axiosWithRetry, getTransaction } from './utils'
+import { axiosNoRetry, getTransaction } from './utils'
 import { NativeBalance } from './types'
 
 const INDEXER_URL = process.env.INDEXER_URL
@@ -30,6 +30,31 @@ if (!RPC_API_KEY) throw new Error('RPC_API_KEY env var not set')
 
 const rpcUrl = RPC_API_KEY ? `${RPC_URL}?api-key=${RPC_API_KEY}` : `${RPC_URL}`
 const heliusSdk = new Helius(RPC_API_KEY)
+
+const RPC_ALLOWED_METHODS = new Set([
+  'getAccountInfo',
+  'getBalance',
+  'getLatestBlockhash',
+  'getMultipleAccounts',
+  'sendTransaction',
+  'simulateTransaction',
+])
+
+const isRpcAllowed = (request: RPCRequest): boolean => RPC_ALLOWED_METHODS.has(request?.method)
+
+const rpcMethodNotFound = (request: RPCRequest): RPCResponse => ({
+  jsonrpc: '2.0',
+  id: request?.id,
+  error: { code: -32601, message: 'Method not found' },
+})
+
+const rpcBatchNotSupported = (request?: RPCRequest): RPCResponse => ({
+  jsonrpc: '2.0',
+  id: request?.id ?? null,
+  error: { code: -32600, message: 'Batch requests are not supported' },
+})
+
+const RPC_TIMEOUT = 10_000
 
 const tokens: Record<string, TokenDetails> = {}
 
@@ -384,27 +409,31 @@ export class Solana implements BaseAPI, API {
 
   /**
    * Makes a jsonrpc request to the node.
+   * Only a limited set of methods is supported and batch requests are rejected.
    *
-   * @param {RPCRequest | Array<RPCRequest>} body jsonrpc request or batch requests
+   * @param {RPCRequest | Array<RPCRequest>} body jsonrpc request
    *
-   * @returns {Promise<RPCResponse | Array<RPCResponse>>} jsonrpc response or batch responses
+   * @returns {Promise<RPCResponse | Array<RPCResponse>>} jsonrpc response
    *
    * @example body {
    *    "jsonrpc": "2.0",
    *    "id": "test",
-   *    "method": "getBlockHeight",
-   *    "params": []
+   *    "method": "getBalance",
+   *    "params": ["9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"]
    * }
    */
   @Example<RPCResponse>({
     jsonrpc: '2.0',
     id: 'test',
-    result: 274885350,
+    result: { context: { slot: 274885350 }, value: 1000000000 },
   })
   @Post('jsonrpc/')
   async doRpcRequest(@Body() body: RPCRequest | Array<RPCRequest>): Promise<RPCResponse | Array<RPCResponse>> {
+    if (Array.isArray(body)) return body.length ? body.map(rpcBatchNotSupported) : rpcBatchNotSupported()
+    if (!isRpcAllowed(body)) return rpcMethodNotFound(body)
+
     try {
-      const { data } = await axiosWithRetry.post<RPCResponse>(rpcUrl, body)
+      const { data } = await axiosNoRetry.post<RPCResponse>(rpcUrl, body, { timeout: RPC_TIMEOUT })
       return data
     } catch (err) {
       throw handleError(err)

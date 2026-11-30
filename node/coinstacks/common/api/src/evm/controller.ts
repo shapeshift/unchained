@@ -168,10 +168,11 @@ export class EVM extends Controller implements BaseAPI, Omit<API, 'getGasFees' |
 
   /**
    * Makes a jsonrpc request to the node.
+   * Only a limited set of methods is supported and batch requests are rejected.
    *
-   * @param {RPCRequest | Array<RPCRequest>} body jsonrpc request or batch requests
+   * @param {RPCRequest | Array<RPCRequest>} body jsonrpc request
    *
-   * @returns {Promise<RPCResponse | Array<RPCResponse>>} jsonrpc response or batch responses
+   * @returns {Promise<RPCResponse | Array<RPCResponse>>} jsonrpc response
    *
    * @example body {
    *    "jsonrpc": "2.0",
