@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -131,8 +130,9 @@ func (c *Connection) Start() {
 
 // Stop the websocket connection by unsubscribing all client subscriptions and unregistering the client from the manager.
 func (c *Connection) Stop() {
-	c.handler.UnsubscribeClient(c.clientID)
-	clear(c.subscriptionIDs)
+	for subscriptionID := range c.subscriptionIDs {
+		c.handler.Unsubscribe(c.clientID, subscriptionID, nil, c.msgChan)
+	}
 
 	c.manager.unregister <- c
 
@@ -144,6 +144,7 @@ func (c *Connection) cleanup() {
 	c.ticker.Stop()
 	_ = c.send(websocket.CloseMessage, []byte{})
 	_ = c.conn.Close()
+	close(c.msgChan)
 }
 
 func (c *Connection) send(messageType int, data []byte) error {
@@ -176,19 +177,21 @@ func (c *Connection) read() {
 		case "subscribe":
 			logger.Debugf("Subscribe: clientID: %s, subscriptionID: %s, addresses: %v", c.clientID, r.SubscriptionID, r.Data.Addresses)
 			c.subscriptionIDs[r.SubscriptionID] = struct{}{}
-			c.handler.Subscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan, c.doneChan)
+			c.handler.Subscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
 		case "unsubscribe":
 			logger.Debugf("Unsubscribe: clientID: %s, subscriptionID: %s, addresses: %v", c.clientID, r.SubscriptionID, r.Data.Addresses)
 			if r.SubscriptionID != "" {
-				if c.handler.Unsubscribe(c.clientID, r.SubscriptionID, r.Data.Addresses) {
+				if len(r.Data.Addresses) == 0 {
 					delete(c.subscriptionIDs, r.SubscriptionID)
 				}
+				c.handler.Unsubscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
 			} else {
-				subscriptionIDs := slices.Collect(maps.Keys(c.subscriptionIDs))
-				for _, subscriptionID := range subscriptionIDs {
-					if c.handler.Unsubscribe(c.clientID, subscriptionID, r.Data.Addresses) {
+				subscriptionIDs := maps.Keys(c.subscriptionIDs)
+				for subscriptionID := range subscriptionIDs {
+					if len(r.Data.Addresses) == 0 {
 						delete(c.subscriptionIDs, subscriptionID)
 					}
+					c.handler.Unsubscribe(c.clientID, subscriptionID, r.Data.Addresses, c.msgChan)
 				}
 			}
 		default:
@@ -197,16 +200,8 @@ func (c *Connection) read() {
 	}
 }
 
-// msgChan is never closed: publishers may still hold a reference to it, so write exits on doneChan instead
 func (c *Connection) write() {
-	for {
-		var msg []byte
-		select {
-		case msg = <-c.msgChan:
-		case <-c.doneChan:
-			return
-		}
-
+	for msg := range c.msgChan {
 		if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
 			logger.Errorf("failed to set write deadline: %+v", err)
 		}
