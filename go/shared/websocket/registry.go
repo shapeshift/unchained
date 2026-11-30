@@ -33,7 +33,7 @@ func toID(clientID string, subscriptionID string) string {
 }
 
 func fromID(id string) (string, string) {
-	parts := strings.Split(id, ":")
+	parts := strings.SplitN(id, ":", 2)
 	return parts[0], parts[1]
 }
 
@@ -115,7 +115,7 @@ func (r *Registry) Publish(addrs []string, data interface{}) {
 			msg, err := json.Marshal(MessageResponse{Address: addr, Data: data, SubscriptionID: subscriptionID})
 			if err != nil {
 				logger.Errorf("failed to marshal tx message: %v", err)
-				return
+				continue
 			}
 
 			select {
