@@ -1,13 +1,13 @@
 import { Logger } from '@shapeshiftoss/logger'
-import axios, { isAxiosError } from 'axios'
+import { isAxiosError } from 'axios'
 import { Request, Response } from 'express'
-import { relayError, relayHeaders } from './utils'
+import { createUpstreamClient, forwardRequest, forwardError, upstreamPath, forwardResponse } from './utils'
 
 const ACROSS_API_KEY = process.env.ACROSS_API_KEY
 
 if (!ACROSS_API_KEY) throw new Error('ACROSS_API_KEY env var not set')
 
-const BASE_URL = 'https://api.across.to/v1'
+const BASE_URL = 'https://api.across.to'
 
 // The API wraps errors in `error` while its gateway (401/429) returns them flat, so callers always get the flat shape
 const flattenError = (err: unknown): unknown => {
@@ -19,7 +19,7 @@ const flattenError = (err: unknown): unknown => {
       err.response.data = Buffer.from(JSON.stringify(body.error))
     }
   } catch {
-    // Non-JSON bodies are relayed untouched
+    // Non-JSON bodies are forwarded untouched
   }
 
   return err
@@ -28,41 +28,19 @@ const flattenError = (err: unknown): unknown => {
 export class Across {
   private logger: Logger
 
-  private axiosInstance = axios.create({
-    headers: { Authorization: `Bearer ${ACROSS_API_KEY}` },
-    responseType: 'arraybuffer',
-    timeout: 10_000,
-  })
+  private client = createUpstreamClient({ headers: { Authorization: `Bearer ${ACROSS_API_KEY}` } })
 
   constructor(logger: Logger) {
     this.logger = logger.child({ namespace: ['across'] })
   }
 
-  async quoteHandler(req: Request, res: Response): Promise<void> {
-    await this.relay(res, { method: 'POST', url: `${BASE_URL}/quotes`, data: req.body })
-  }
+  async handler(req: Request, res: Response): Promise<void> {
+    const { path } = upstreamPath(req, '/api/v1/across')
 
-  async executionHandler(req: Request, res: Response): Promise<void> {
-    await this.relay(res, {
-      method: 'POST',
-      url: `${BASE_URL}/quotes/${req.params.orderId}/executions`,
-      data: req.body,
-    })
-  }
-
-  async transferHandler(req: Request, res: Response): Promise<void> {
-    await this.relay(res, { method: 'GET', url: `${BASE_URL}/transfers/${req.params.orderId}` })
-  }
-
-  private async relay(res: Response, config: { method: 'GET' | 'POST'; url: string; data?: unknown }): Promise<void> {
     try {
-      const response = await this.axiosInstance.request(config)
-
-      relayHeaders(res, response.headers)
-
-      res.status(response.status).send(response.data)
+      forwardResponse(res, await forwardRequest(this.client, req, `${BASE_URL}${path}`))
     } catch (err) {
-      relayError(res, flattenError(err), this.logger)
+      forwardError(res, flattenError(err), this.logger)
     }
   }
 }

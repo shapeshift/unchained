@@ -1,7 +1,6 @@
 import { Logger } from '@shapeshiftoss/logger'
-import axios from 'axios'
 import { Request, Response } from 'express'
-import { relayError, relayHeaders } from './utils'
+import { createUpstreamClient, forwardRequest, forwardError, upstreamPath, forwardResponse } from './utils'
 
 const KYBER_API_KEY = process.env.KYBER_API_KEY
 
@@ -14,11 +13,7 @@ const CLIENT_ID = 'shapeshift'
 
 export class Kyber {
   private logger: Logger
-  private axiosInstance = axios.create({
-    headers: { 'X-Api-Key': KYBER_API_KEY, 'X-Client-Id': CLIENT_ID },
-    responseType: 'arraybuffer',
-    timeout: 10_000,
-  })
+  private client = createUpstreamClient({ headers: { 'X-Api-Key': KYBER_API_KEY, 'X-Client-Id': CLIENT_ID } })
 
   constructor(logger: Logger) {
     this.logger = logger.child({ namespace: ['kyber'] })
@@ -26,28 +21,12 @@ export class Kyber {
 
   // Routes pin the chain slug to [a-z0-9-]+, so the path cannot escape the /swap gateway
   async handler(req: Request, res: Response): Promise<void> {
-    const { search } = new URL(req.url, 'https://dummy.com')
-
-    // Express matches routes case-insensitively, while kyber paths and chain slugs are lowercase
-    const path = req.path
-      .toLowerCase()
-      .replace(/^\/api\/v1\/kyber/, '')
-      .replace(/\/+$/, '')
-
-    const isPost = req.method === 'POST'
+    const { path, search } = upstreamPath(req, '/api/v1/kyber')
 
     try {
-      // Express routes HEAD to GET handlers, so anything but POST is forwarded as GET like the other proxies
-      const response = await this.axiosInstance.request({
-        method: isPost ? 'POST' : 'GET',
-        url: `${BASE_URL}${path}${search}`,
-        data: isPost ? req.body : undefined,
-      })
-
-      relayHeaders(res, response.headers)
-      res.status(response.status).send(response.data)
+      forwardResponse(res, await forwardRequest(this.client, req, `${BASE_URL}${path}${search}`))
     } catch (err) {
-      relayError(res, err, this.logger)
+      forwardError(res, err, this.logger)
     }
   }
 }
