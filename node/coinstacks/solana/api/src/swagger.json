@@ -1320,7 +1320,8 @@
 								"type": "number",
 								"format": "double"
 							}
-						]
+						],
+						"nullable": true
 					},
 					"result": {},
 					"error": {

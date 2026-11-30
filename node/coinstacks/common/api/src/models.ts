@@ -94,7 +94,7 @@ export interface RPCRequest {
 
 export interface RPCResponse {
   jsonrpc: '2.0'
-  id: string | number
+  id: string | number | null
   result?: unknown
   error?: {
     code: number

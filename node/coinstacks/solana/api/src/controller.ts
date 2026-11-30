@@ -48,9 +48,9 @@ const rpcMethodNotFound = (request: RPCRequest): RPCResponse => ({
   error: { code: -32601, message: 'Method not found' },
 })
 
-const rpcBatchNotSupported = (request: RPCRequest): RPCResponse => ({
+const rpcBatchNotSupported = (request?: RPCRequest): RPCResponse => ({
   jsonrpc: '2.0',
-  id: request?.id,
+  id: request?.id ?? null,
   error: { code: -32600, message: 'Batch requests are not supported' },
 })
 
@@ -429,7 +429,7 @@ export class Solana implements BaseAPI, API {
   })
   @Post('jsonrpc/')
   async doRpcRequest(@Body() body: RPCRequest | Array<RPCRequest>): Promise<RPCResponse | Array<RPCResponse>> {
-    if (Array.isArray(body)) return body.map(rpcBatchNotSupported)
+    if (Array.isArray(body)) return body.length ? body.map(rpcBatchNotSupported) : rpcBatchNotSupported()
     if (!isRpcAllowed(body)) return rpcMethodNotFound(body)
 
     try {

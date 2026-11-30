@@ -75,9 +75,9 @@ const rpcMethodNotFound = (request: RPCRequest): RPCResponse => ({
   error: { code: -32601, message: 'Method not found' },
 })
 
-const rpcBatchNotSupported = (request: RPCRequest): RPCResponse => ({
+const rpcBatchNotSupported = (request?: RPCRequest): RPCResponse => ({
   jsonrpc: '2.0',
-  id: request?.id,
+  id: request?.id ?? null,
   error: { code: -32600, message: 'Batch requests are not supported' },
 })
 
@@ -886,7 +886,7 @@ export class MoralisService implements Omit<BaseAPI, 'getInfo'>, API, AddressSub
   }
 
   async doRpcRequest(req: RPCRequest | Array<RPCRequest>): Promise<RPCResponse | Array<RPCResponse>> {
-    if (Array.isArray(req)) return req.map(rpcBatchNotSupported)
+    if (Array.isArray(req)) return req.length ? req.map(rpcBatchNotSupported) : rpcBatchNotSupported()
     if (!isRpcAllowed(req)) return rpcMethodNotFound(req)
     if (isRpcLocal(req)) return this.localRpcResponse(req)
 
