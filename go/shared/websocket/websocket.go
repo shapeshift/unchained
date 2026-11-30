@@ -87,13 +87,7 @@ func (c *Connection) Start() {
 	// handle ping message from client heartbeat.
 	// if there is an error responding to client, connection will be closed.
 	c.conn.SetPingHandler(func(string) error {
-		if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			return err
-		}
-		if err := c.send(websocket.PongMessage, nil); err != nil {
-			return err
-		}
-		return nil
+		return c.send(websocket.PongMessage, nil)
 	})
 
 	// handle pong response from client and reset read deadline.
@@ -111,9 +105,6 @@ func (c *Connection) Start() {
 		for {
 			select {
 			case <-c.ticker.C:
-				if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-					logger.Errorf("failed to set write deadline: %+v", err)
-				}
 				if err := c.send(websocket.PingMessage, nil); err != nil {
 					logger.Errorf("failed to write ping message packet: %+v", err)
 				}
@@ -150,6 +141,11 @@ func (c *Connection) cleanup() {
 func (c *Connection) send(messageType int, data []byte) error {
 	c.m.Lock()
 	defer c.m.Unlock()
+
+	if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
+		return err
+	}
+
 	return c.conn.WriteMessage(messageType, data)
 }
 
@@ -202,9 +198,6 @@ func (c *Connection) read() {
 
 func (c *Connection) write() {
 	for msg := range c.msgChan {
-		if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			logger.Errorf("failed to set write deadline: %+v", err)
-		}
 		if err := c.send(websocket.TextMessage, msg); err != nil {
 			logger.Errorf("failed to write message: %+v", err)
 		}
@@ -224,9 +217,6 @@ func (c *Connection) writeError(message string, subscriptionID string) {
 		return
 	}
 
-	if err := c.conn.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-		logger.Errorf("failed to set write deadline: %+v", err)
-	}
 	if err := c.send(websocket.TextMessage, msg); err != nil {
 		logger.Errorf("failed to write message: %+v", err)
 	}
