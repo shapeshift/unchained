@@ -34,6 +34,9 @@ const main = async () => {
 
   const app = express()
 
+  // must be set before the first app.use, since express reads it when it creates the router
+  app.set('case sensitive routing', true)
+
   app.use(...middleware.common())
 
   app.get('/health', async (_, res) => res.json({ status: 'ok' }))
@@ -52,35 +55,67 @@ const main = async () => {
   RegisterRoutes(app)
 
   const coingecko = new CoinGecko(logger)
-  app.get('/api/v1/markets/*', coingecko.handler.bind(coingecko))
+  app.get(
+    [
+      '/api/v1/markets/coins/list',
+      '/api/v1/markets/coins/list/new',
+      '/api/v1/markets/coins/markets',
+      '/api/v1/markets/coins/top_gainers_losers',
+      '/api/v1/markets/search/trending',
+      '/api/v1/markets/simple/price',
+      '/api/v1/markets/coins/:id([a-z0-9_-]+)',
+      '/api/v1/markets/coins/:id([a-z0-9_-]+)/market_chart/range',
+      '/api/v1/markets/coins/:platform([A-Za-z0-9_-]+)/contract/:address([A-Za-z0-9][A-Za-z0-9._:-]{0,255})',
+      '/api/v1/markets/coins/:platform([A-Za-z0-9_-]+)/contract/:address([A-Za-z0-9][A-Za-z0-9._:-]{0,255})/market_chart/range',
+    ],
+    coingecko.handler.bind(coingecko)
+  )
 
   const zerion = new Zerion(logger)
-  app.get('/api/v1/zerion/*', zerion.handler.bind(zerion))
+  app.get(
+    [
+      '/api/v1/zerion/fungibles',
+      '/api/v1/zerion/fungibles/:id([A-Za-z0-9_-]+)/charts/:period(hour|day|week|month|3months|6months|year|5years|max)',
+    ],
+    zerion.handler.bind(zerion)
+  )
 
   const zrx = new Zrx(logger)
-  app.get('/api/v1/zrx/*', zrx.handler.bind(zrx))
+  app.get(['/api/v1/zrx/swap/permit2/price', '/api/v1/zrx/swap/permit2/quote'], zrx.handler.bind(zrx))
 
   const portals = new Portals(logger)
-  app.get('/api/v1/portals/*', portals.handler.bind(portals))
+  app.get(
+    [
+      '/api/v1/portals/v2/platforms',
+      '/api/v1/portals/v2/tokens',
+      '/api/v1/portals/v2/tokens/history',
+      '/api/v1/portals/v2/account',
+      '/api/v1/portals/v2/portal',
+      '/api/v1/portals/v2/portal/estimate',
+    ],
+    portals.handler.bind(portals)
+  )
 
   const fynd = new Fynd(logger)
-  app.post('/api/v1/fynd/*', fynd.handler.bind(fynd))
+  app.post('/api/v1/fynd/:chain([a-z0-9-]+)/quote', fynd.handler.bind(fynd))
 
   const kyber = new Kyber(logger)
   app.get('/api/v1/kyber/:chain([a-z0-9-]+)/api/v1/routes', kyber.handler.bind(kyber))
   app.post('/api/v1/kyber/:chain([a-z0-9-]+)/api/v1/route/build', kyber.handler.bind(kyber))
 
   const symbiosis = new Symbiosis(logger)
-  app.post('/api/v1/symbiosis/v2/quote', symbiosis.quoteHandler.bind(symbiosis))
+  app.post('/api/v1/symbiosis/v2/quote', symbiosis.handler.bind(symbiosis))
   app.get(
     '/api/v1/symbiosis/v2/tx/:chainId([0-9]+)/:txHash(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64})',
-    symbiosis.txHandler.bind(symbiosis)
+    symbiosis.handler.bind(symbiosis)
   )
 
   const across = new Across(logger)
-  app.post('/api/v1/across/v1/quotes', across.quoteHandler.bind(across))
-  app.post('/api/v1/across/v1/quotes/:orderId(0x[0-9a-fA-F]{64})/executions', across.executionHandler.bind(across))
-  app.get('/api/v1/across/v1/transfers/:orderId(0x[0-9a-fA-F]{64})', across.transferHandler.bind(across))
+  app.post(
+    ['/api/v1/across/v1/quotes', '/api/v1/across/v1/quotes/:orderId(0x[0-9a-fA-F]{64})/executions'],
+    across.handler.bind(across)
+  )
+  app.get('/api/v1/across/v1/transfers/:orderId(0x[0-9a-fA-F]{64})', across.handler.bind(across))
 
   const tokenMetadata = new TokenMetadata()
   app.get('/api/v1/tokens/metadata', tokenMetadata.handler.bind(tokenMetadata))

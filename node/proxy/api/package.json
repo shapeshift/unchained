@@ -16,6 +16,7 @@
     "@solana/web3.js": "^1.95.3",
     "bech32": "^2.0.0",
     "bottleneck": "^2.19.5",
-    "fast-xml-parser": "^4.3.0"
+    "fast-xml-parser": "^4.3.0",
+    "lru-cache": "^10.0.1"
   }
 }
