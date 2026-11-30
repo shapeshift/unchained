@@ -927,7 +927,7 @@
 				"operationId": "DoRpcRequest",
 				"responses": {
 					"200": {
-						"description": "jsonrpc response or batch responses",
+						"description": "jsonrpc response",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -956,14 +956,14 @@
 						}
 					}
 				},
-				"description": "Makes a jsonrpc request to the node.",
+				"description": "Makes a jsonrpc request to the node.\nOnly a limited set of methods is supported and batch requests are rejected.",
 				"tags": [
 					"v1"
 				],
 				"security": [],
 				"parameters": [],
 				"requestBody": {
-					"description": "jsonrpc request or batch requests",
+					"description": "jsonrpc request",
 					"required": true,
 					"content": {
 						"application/json": {
@@ -979,7 +979,7 @@
 										"type": "array"
 									}
 								],
-								"description": "jsonrpc request or batch requests"
+								"description": "jsonrpc request"
 							},
 							"example": {
 								"jsonrpc": "2.0",
