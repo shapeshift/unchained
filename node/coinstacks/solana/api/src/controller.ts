@@ -1,5 +1,4 @@
 import { validatePageSize } from '@shapeshiftoss/common-api'
-import axios from 'axios'
 import { VersionedTransaction } from '@solana/web3.js'
 import { DAS, EnrichedTransaction, Helius, Interface, Source, TransactionType } from 'helius-sdk'
 import { Body, Example, Get, Path, Post, Query, Response, Route, Tags } from 'tsoa'
@@ -17,7 +16,6 @@ import {
 } from '../../../common/api/src' // unable to import models from a module with tsoa
 import { Account, API, EstimateFeesBody, PriorityFees, TokenDetails, TokenBalance, Tx, TxHistory } from './models'
 import { axiosNoRetry, getTransaction } from './utils'
-import { RPC_TIMEOUT, doRpcRequest } from './rpc'
 import { NativeBalance } from './types'
 
 const INDEXER_URL = process.env.INDEXER_URL
@@ -32,6 +30,31 @@ if (!RPC_API_KEY) throw new Error('RPC_API_KEY env var not set')
 
 const rpcUrl = RPC_API_KEY ? `${RPC_URL}?api-key=${RPC_API_KEY}` : `${RPC_URL}`
 const heliusSdk = new Helius(RPC_API_KEY)
+
+const RPC_ALLOWED_METHODS = new Set([
+  'getAccountInfo',
+  'getBalance',
+  'getLatestBlockhash',
+  'getMultipleAccounts',
+  'sendTransaction',
+  'simulateTransaction',
+])
+
+const isRpcAllowed = (request: RPCRequest): boolean => RPC_ALLOWED_METHODS.has(request?.method)
+
+const rpcMethodNotFound = (request: RPCRequest): RPCResponse => ({
+  jsonrpc: '2.0',
+  id: request?.id,
+  error: { code: -32601, message: 'Method not found' },
+})
+
+const rpcBatchNotSupported = (request: RPCRequest): RPCResponse => ({
+  jsonrpc: '2.0',
+  id: request?.id,
+  error: { code: -32600, message: 'Batch requests are not supported' },
+})
+
+const RPC_TIMEOUT = 10_000
 
 const tokens: Record<string, TokenDetails> = {}
 
@@ -406,11 +429,12 @@ export class Solana implements BaseAPI, API {
   })
   @Post('jsonrpc/')
   async doRpcRequest(@Body() body: RPCRequest | Array<RPCRequest>): Promise<RPCResponse | Array<RPCResponse>> {
+    if (Array.isArray(body)) return body.map(rpcBatchNotSupported)
+    if (!isRpcAllowed(body)) return rpcMethodNotFound(body)
+
     try {
-      return await doRpcRequest(body, async (req) => {
-        const { data } = await axios.post<RPCResponse>(rpcUrl, req, { timeout: RPC_TIMEOUT })
-        return data
-      })
+      const { data } = await axiosNoRetry.post<RPCResponse>(rpcUrl, body, { timeout: RPC_TIMEOUT })
+      return data
     } catch (err) {
       throw handleError(err)
     }
