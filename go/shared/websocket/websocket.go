@@ -17,6 +17,7 @@ const (
 	readWait       = 15 * time.Second
 	pingPeriod     = (readWait * 9) / 10
 	maxMessageSize = 1024
+	msgBufferSize  = 64
 )
 
 var logger = log.WithoutFields()
@@ -63,7 +64,7 @@ func NewConnection(conn *websocket.Conn, handler Registrar, manager *Manager) *C
 		doneChan:        make(chan struct{}),
 		handler:         handler,
 		manager:         manager,
-		msgChan:         make(chan []byte),
+		msgChan:         make(chan []byte, msgBufferSize),
 		subscriptionIDs: make(map[string]struct{}),
 	}
 
@@ -146,7 +147,13 @@ func (c *Connection) send(messageType int, data []byte) error {
 		return err
 	}
 
-	return c.conn.WriteMessage(messageType, data)
+	if err := c.conn.WriteMessage(messageType, data); err != nil {
+		// gorilla fails every later write, so close to end read() and Stop the connection
+		_ = c.conn.Close()
+		return err
+	}
+
+	return nil
 }
 
 func (c *Connection) read() {
@@ -200,6 +207,7 @@ func (c *Connection) write() {
 	for msg := range c.msgChan {
 		if err := c.send(websocket.TextMessage, msg); err != nil {
 			logger.Errorf("failed to write message: %+v", err)
+			return
 		}
 	}
 }

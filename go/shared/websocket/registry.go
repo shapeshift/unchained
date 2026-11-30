@@ -118,7 +118,10 @@ func (r *Registry) Publish(addrs []string, data interface{}) {
 				return
 			}
 
-			msgChan <- msg
+			select {
+			case msgChan <- msg:
+			default: // drop for slow clients; a stalled write closes the conn
+			}
 		}
 	}
 }
