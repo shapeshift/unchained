@@ -107,9 +107,6 @@ export class Registry {
       // unregister address from client
       this.clients[id].delete(address)
 
-      // delete client from registery if no addresses are registered anymore
-      if (!this.clients[id].size) delete this.clients[id]
-
       if (this.addresses[address]) {
         // unregister client from address
         this.addresses[address].delete(id)
@@ -131,6 +128,9 @@ export class Registry {
         unregister(id, address)
       }
     }
+
+    // delete client from registery if no addresses are registered anymore
+    if (!this.clients[id].size) delete this.clients[id]
 
     return unsubscribedAddresses
   }
