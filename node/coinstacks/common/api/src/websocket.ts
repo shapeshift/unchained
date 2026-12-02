@@ -122,7 +122,7 @@ export class ConnectionHandler extends BaseConnectionHandler {
     const unsubscribedAddresses: Array<string> = []
 
     if (subscriptionId) {
-      this.subscriptionIds.delete(subscriptionId)
+      if (!data?.addresses?.length) this.subscriptionIds.delete(subscriptionId)
       const addresses = this.registry.unsubscribe(this.clientId, subscriptionId, data?.addresses ?? [])
       unsubscribedAddresses.push(...addresses)
     } else {

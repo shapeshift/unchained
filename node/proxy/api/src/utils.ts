@@ -1,28 +1,63 @@
 import { Logger } from '@shapeshiftoss/logger'
-import { isAxiosError } from 'axios'
-import { Response } from 'express'
+import axios, { AxiosInstance, AxiosResponse, CreateAxiosDefaults, isAxiosError } from 'axios'
+import { Request, Response } from 'express'
+import type { CachedResponse } from './cache'
 
-// Framing and connection headers are set by express, while CORS, cookies and cache status belong to the proxy
-const UNRELAYED_HEADERS = new Set([
-  'connection',
-  'keep-alive',
-  'transfer-encoding',
-  'content-length',
-  'set-cookie',
-  'x-cache',
-])
+export const MB = 1024 * 1024
 
-const isRelayedHeader = (key: string): boolean => {
-  const header = key.toLowerCase()
-  return !UNRELAYED_HEADERS.has(header) && !header.startsWith('access-control-')
+const UPSTREAM_TIMEOUT_MS = 10_000
+
+// about 4x the largest body clients fetch (coingecko coins/list with platforms)
+const MAX_UPSTREAM_RESPONSE_BYTES = 16 * MB
+
+const FORWARDED_HEADERS = new Set(['content-type', 'cache-control', 'date', 'age'])
+
+export const pickForwardedHeaders = (headers: object): Record<string, string> =>
+  Object.fromEntries(Object.entries(headers).filter(([key]) => FORWARDED_HEADERS.has(key.toLowerCase())))
+
+export const upstreamPath = (req: Request, prefix: string): { path: string; search: string } => {
+  const queryIndex = req.url.indexOf('?')
+  return {
+    path: req.path.slice(prefix.length).replace(/\/+$/, ''),
+    search: queryIndex === -1 ? '' : req.url.slice(queryIndex),
+  }
 }
 
-export const relayHeaders = (res: Response, headers: object): void => {
-  Object.entries(headers).forEach(([k, v]) => isRelayedHeader(k) && res.set(k, v))
+// Raw bodies are forwarded and cached without re-serializing, and every upstream gets the same bounds
+export const createUpstreamClient = (config: CreateAxiosDefaults = {}): AxiosInstance =>
+  axios.create({
+    responseType: 'arraybuffer',
+    ...config,
+    timeout: UPSTREAM_TIMEOUT_MS,
+    maxContentLength: MAX_UPSTREAM_RESPONSE_BYTES,
+    // the headers we set are api keys, so they are dropped on a redirect to another origin
+    sensitiveHeaders: Object.keys(config.headers ?? {}),
+  })
+
+// Express routes HEAD to GET handlers, so anything but POST is forwarded as GET
+export const forwardRequest = (client: AxiosInstance, req: Request, url: string): Promise<AxiosResponse<Buffer>> => {
+  const isPost = req.method === 'POST'
+  return client.request({ method: isPost ? 'POST' : 'GET', url, data: isPost ? req.body : undefined })
 }
 
-// Relays upstream failures as-is; anything else is ours, so it is logged and kept out of the response
-export const relayError = (res: Response, err: unknown, logger: Logger): void => {
+export const forwardResponse = (
+  res: Response,
+  { status, headers, data }: Pick<AxiosResponse, 'status' | 'headers' | 'data'>
+): void => {
+  res.set(pickForwardedHeaders(headers))
+  res.status(status).send(data)
+}
+
+export const sendCached = (res: Response, cached: CachedResponse): void =>
+  forwardResponse(res.set('X-Cache', 'HIT'), cached)
+
+const setRetryAfter = (res: Response, retryAfter: string): void => {
+  res.set('Retry-After', retryAfter)
+  res.append('Access-Control-Expose-Headers', 'Retry-After')
+}
+
+// Forwards upstream failures as-is; anything else is ours, so it is logged and kept out of the response
+export const forwardError = (res: Response, err: unknown, logger: Logger): void => {
   const path = res.req.path
 
   if (!isAxiosError(err)) {
@@ -54,12 +89,8 @@ export const relayError = (res: Response, err: unknown, logger: Logger): void =>
   const contentType = headers['content-type']
   if (typeof contentType === 'string') res.type(contentType)
 
-  // Preserve upstream backoff guidance and make it readable by browser clients
   const retryAfter = headers['retry-after']
-  if (typeof retryAfter === 'string') {
-    res.set('Retry-After', retryAfter)
-    res.append('Access-Control-Expose-Headers', 'Retry-After')
-  }
+  if (typeof retryAfter === 'string') setRetryAfter(res, retryAfter)
 
   res.status(status).send(data || 'Internal Server Error')
 }

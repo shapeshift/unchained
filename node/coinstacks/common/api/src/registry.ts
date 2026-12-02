@@ -54,8 +54,8 @@ export class Registry {
   }
 
   private static fromId(id: string): { clientId: string; subscriptionId: string } {
-    const [clientId, subscriptionId] = id.split(':')
-    return { clientId, subscriptionId }
+    const separator = id.indexOf(':')
+    return { clientId: id.slice(0, separator), subscriptionId: id.slice(separator + 1) }
   }
 
   getAddresses(): Array<string> {

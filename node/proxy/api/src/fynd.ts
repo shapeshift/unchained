@@ -1,7 +1,6 @@
 import { Logger } from '@shapeshiftoss/logger'
-import axios from 'axios'
 import { Request, Response } from 'express'
-import { relayError, relayHeaders } from './utils'
+import { createUpstreamClient, forwardError, forwardResponse } from './utils'
 import { Address, Hex, decodeFunctionData, isAddress, isAddressEqual, isHex, keccak256, parseAbi } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
@@ -71,7 +70,7 @@ type FyndOrder = {
 
 type FyndQuote = { orders?: FyndOrder[] }
 
-// Signing failures carry our own messages, so they are safe to relay to the client
+// Signing failures carry our own messages, so they are safe to send to the client
 class FeeSigningError extends Error {}
 
 const isNonNegativeInteger = (value: unknown): value is number =>
@@ -101,7 +100,8 @@ const decodeSwap = (calldata: Hex) => {
 
 export class Fynd {
   private logger: Logger
-  private axiosInstance = axios.create({ headers: { Authorization: FYND_API_KEY }, timeout: 10_000 })
+  // quotes are parsed so the client fee can be signed into them
+  private client = createUpstreamClient({ headers: { Authorization: FYND_API_KEY }, responseType: 'json' })
   private signer = privateKeyToAccount(FYND_FEE_SIGNER_KEY as Hex)
 
   constructor(logger: Logger) {
@@ -109,8 +109,7 @@ export class Fynd {
   }
 
   async handler(req: Request, res: Response): Promise<void> {
-    const slug = req.path.match(/^\/api\/v1\/fynd\/([^/]+)\/quote$/)?.[1] ?? ''
-
+    const slug = req.params.chain
     const chain = CHAINS.get(slug)
     if (!chain) {
       res.status(404).send('Not Found')
@@ -144,24 +143,23 @@ export class Fynd {
     }
 
     try {
-      const response = await this.axiosInstance.post<FyndQuote>(`${BASE_URL}/${slug}/quote`, req.body)
+      const response = await this.client.post<FyndQuote>(`${BASE_URL}/${slug}/quote`, req.body)
 
       if (fee) await this.signClientFees(response.data, chain, fee)
 
-      relayHeaders(res, response.headers)
-      res.status(response.status).send(response.data)
+      forwardResponse(res, response)
     } catch (err) {
-      this.relayError(res, err)
+      this.sendError(res, err)
     }
   }
 
-  private relayError(res: Response, err: unknown): void {
+  private sendError(res: Response, err: unknown): void {
     if (err instanceof FeeSigningError) {
       res.status(502).send(`Fynd fee signing failed: ${err.message}`)
       return
     }
 
-    relayError(res, err, this.logger)
+    forwardError(res, err, this.logger)
   }
 
   // Signs the fee over each successful order exactly as Fynd encoded it; anything the proxy did not request is rejected

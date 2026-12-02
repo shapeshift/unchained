@@ -24,6 +24,7 @@ export abstract class BaseConnectionHandler {
   protected readonly websocket: WebSocket
   private readonly logger: Logger
   private readonly pingIntervalMs = 10000
+  private readonly maxBufferedBytes = 1024 * 1024
 
   private pingTimeout?: NodeJS.Timeout
   protected subscriptionIds = new Set<string>()
@@ -70,7 +71,7 @@ export abstract class BaseConnectionHandler {
   }
 
   protected sendError(message: string, subscriptionId: string): void {
-    this.websocket.send(JSON.stringify({ subscriptionId, type: 'error', message } as ErrorResponse))
+    this.send({ subscriptionId, type: 'error', message } as ErrorResponse)
   }
 
   private onMessage(event: WebSocket.MessageEvent): void {
@@ -80,7 +81,7 @@ export abstract class BaseConnectionHandler {
       switch (payload.method) {
         // browsers do not support ping/pong frame, handle message instead
         case 'ping': {
-          this.websocket.send('pong')
+          this.send('pong')
           return
         }
         case 'subscribe':
@@ -110,6 +111,22 @@ export abstract class BaseConnectionHandler {
   }
 
   publish(subscriptionId: string, payload: { data: unknown } & Record<string, unknown>): void {
-    this.websocket.send(JSON.stringify({ ...payload, subscriptionId }))
+    this.send({ ...payload, subscriptionId })
+  }
+
+  private send(data: string | object): void {
+    if (this.websocket.readyState !== WebSocket.OPEN) return
+
+    if (this.websocket.bufferedAmount > this.maxBufferedBytes) {
+      this.logger.warn({ clientId: this.clientId, fn: 'send' }, 'terminating slow client')
+      this.websocket.terminate()
+      return
+    }
+
+    try {
+      this.websocket.send(typeof data === 'string' ? data : JSON.stringify(data))
+    } catch (err) {
+      this.logger.error(err, { clientId: this.clientId, fn: 'send' }, 'failed to send message')
+    }
   }
 }
