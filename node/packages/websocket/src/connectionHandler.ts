@@ -27,6 +27,7 @@ export abstract class BaseConnectionHandler {
   private readonly maxBufferedBytes = 1024 * 1024
 
   private pingTimeout?: NodeJS.Timeout
+  private closed = false
   protected subscriptionIds = new Set<string>()
 
   abstract onSubscribe(subscriptionId: string, data?: unknown): void
@@ -97,6 +98,10 @@ export abstract class BaseConnectionHandler {
   }
 
   private close(interval: NodeJS.Timeout): void {
+    // error and close events can both fire for the same connection
+    if (this.closed) return
+    this.closed = true
+
     this.pingTimeout && clearTimeout(this.pingTimeout)
     clearInterval(interval)
 

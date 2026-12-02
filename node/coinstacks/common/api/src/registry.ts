@@ -86,20 +86,26 @@ export class Registry {
    * @param subscriptionId unique identifier for a set of addresses
    * @param connection websocket client connection
    * @param addresses list of addresses to subscribe to (invalid addresses are ignored)
+   *
+   * @returns newly registered addresses and the number of invalid addresses ignored
    */
   subscribe(
     clientId: string,
     subscriptionId: string,
     connection: ConnectionHandler,
     addresses: Array<string>
-  ): Array<string> {
+  ): { subscribedAddresses: Array<string>; invalidCount: number } {
     const id = Registry.toId(clientId, subscriptionId)
 
     const subscribedAddresses: Array<string> = []
+    let invalidCount = 0
 
     for (const rawAddress of addresses) {
       const address = this.toValidAddress(rawAddress)
-      if (!address) continue
+      if (!address) {
+        invalidCount++
+        continue
+      }
 
       let clientAddresses = this.clients.get(id)
       if (!clientAddresses) {
@@ -118,7 +124,7 @@ export class Registry {
       connections.set(id, connection)
     }
 
-    return subscribedAddresses
+    return { subscribedAddresses, invalidCount }
   }
 
   /**

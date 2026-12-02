@@ -256,5 +256,4 @@ export const validateDogecoinAddress = (address: string): boolean =>
   isValidBase58CheckAddress(address, DOGECOIN_VERSIONS)
 
 export const validateZcashAddress = (address: string): boolean =>
-  isValidBase58CheckAddress(address, ZCASH_VERSIONS) ||
-  isValidZcashBech32Address(address)
+  isValidBase58CheckAddress(address, ZCASH_VERSIONS) || isValidZcashBech32Address(address)

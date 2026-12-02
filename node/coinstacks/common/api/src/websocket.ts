@@ -104,16 +104,18 @@ export class ConnectionHandler extends BaseConnectionHandler {
       return
     }
 
-    const validAddresses = data.addresses.filter((address) => this.registry.toValidAddress(address))
-    const invalidCount = data.addresses.length - validAddresses.length
+    const { subscribedAddresses, invalidCount } = this.registry.subscribe(
+      this.clientId,
+      subscriptionId,
+      this,
+      data.addresses
+    )
 
     if (invalidCount) this.sendError(`invalid addresses ignored: ${invalidCount}`, subscriptionId)
 
-    if (!validAddresses.length) return
+    if (invalidCount === data.addresses.length) return
 
     this.subscriptionIds.add(subscriptionId)
-
-    const subscribedAddresses = this.registry.subscribe(this.clientId, subscriptionId, this, validAddresses)
 
     this.client.subscribeAddresses(this.registry.getAddresses(), subscribedAddresses)
   }
