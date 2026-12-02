@@ -3,6 +3,12 @@ import { AddressSubscriptionClient, BaseConnectionHandler } from '@shapeshiftoss
 import WebSocket from 'ws'
 import { Registry } from './registry'
 
+/**
+ * Maximum client websocket message size in bytes (ws defaults to 100 MiB).
+ * Leaves room for subscribe messages with tens of thousands of addresses.
+ */
+export const WS_MAX_PAYLOAD = 4 * 1024 * 1024
+
 export type Topics = 'txs'
 
 export interface TxsTopicData {
@@ -98,9 +104,18 @@ export class ConnectionHandler extends BaseConnectionHandler {
       return
     }
 
-    this.subscriptionIds.add(subscriptionId)
+    const { subscribedAddresses, invalidCount } = this.registry.subscribe(
+      this.clientId,
+      subscriptionId,
+      this,
+      data.addresses
+    )
 
-    const subscribedAddresses = this.registry.subscribe(this.clientId, subscriptionId, this, data.addresses)
+    if (invalidCount) this.sendError(`invalid addresses ignored: ${invalidCount}`, subscriptionId)
+
+    if (invalidCount === data.addresses.length) return
+
+    this.subscriptionIds.add(subscriptionId)
 
     this.client.subscribeAddresses(this.registry.getAddresses(), subscribedAddresses)
   }
