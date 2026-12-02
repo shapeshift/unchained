@@ -10,9 +10,8 @@
   ],
   "scripts": {
     "build": "yarn run -T tsc",
-    "clean": "rm -rf dist dist-test node_modules",
-    "watch": "yarn run -T tsc --watch",
-    "test": "rm -rf dist-test && yarn run -T tsc -p tsconfig.test.json && node --test dist-test/__tests__/*.test.js"
+    "clean": "rm -rf dist node_modules",
+    "watch": "yarn run -T tsc --watch"
   },
   "dependencies": {
     "@shapeshiftoss/blockbook": "^10.0.0",
