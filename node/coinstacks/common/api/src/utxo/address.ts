@@ -84,12 +84,32 @@ export const isValidBase58CheckAddress = (address: string, versions: Base58Versi
   )
 }
 
+// sapling (ZIP-173): bech32 with an 11 byte diversifier + 32 byte pk_d payload
+const ZCASH_SAPLING_PREFIXES = ['zs', 'ztestsapling', 'zregtestsapling']
+// unified (ZIP-316): bech32m with an f4jumbled payload of at least 48 bytes
+const ZCASH_UNIFIED_PREFIXES = ['u', 'utest', 'uregtest']
+// tex (ZIP-320): bech32m with a 20 byte transparent pubkey hash payload
+const ZCASH_TEX_PREFIXES = ['tex', 'textest']
+
 /**
- * Validate a bech32 or bech32m encoded address with one of the expected human readable prefixes
+ * Validate a zcash sapling, unified or tex address: checksum variant, prefix and payload length
  */
-export const isValidBech32Address = (address: string, prefixes: Array<string>): boolean => {
-  const decoded = bech32.decodeUnsafe(address, BECH32_LIMIT) ?? bech32m.decodeUnsafe(address, BECH32_LIMIT)
-  return !!decoded && prefixes.includes(decoded.prefix)
+export const isValidZcashBech32Address = (address: string): boolean => {
+  const sapling = bech32.decodeUnsafe(address, BECH32_LIMIT)
+  if (sapling) {
+    return ZCASH_SAPLING_PREFIXES.includes(sapling.prefix) && bech32.fromWordsUnsafe(sapling.words)?.length === 43
+  }
+
+  const decoded = bech32m.decodeUnsafe(address, BECH32_LIMIT)
+  if (!decoded) return false
+
+  // fromWordsUnsafe rejects excess or non zero padding
+  const payload = bech32m.fromWordsUnsafe(decoded.words)
+  if (!payload) return false
+
+  if (ZCASH_TEX_PREFIXES.includes(decoded.prefix)) return payload.length === 20
+  if (ZCASH_UNIFIED_PREFIXES.includes(decoded.prefix)) return payload.length >= 48
+  return false
 }
 
 /**
@@ -237,4 +257,4 @@ export const validateDogecoinAddress = (address: string): boolean =>
 
 export const validateZcashAddress = (address: string): boolean =>
   isValidBase58CheckAddress(address, ZCASH_VERSIONS) ||
-  isValidBech32Address(address, ['zs', 'ztestsapling', 'zregtestsapling', 'u', 'utest', 'uregtest', 'tex', 'textest'])
+  isValidZcashBech32Address(address)
