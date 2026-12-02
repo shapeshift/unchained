@@ -1,12 +1,7 @@
 import { Logger } from '@shapeshiftoss/logger'
 import { ConnectionHandler } from './websocket'
 
-// generous upper bound on the length of any supported address or extended public key (the longest are zcash unified
-// addresses), checked before any formatting or decoding work is done
-export const MAX_ADDRESS_LENGTH = 1024
-
 export type AddressFormatter = (address: string) => string
-export type AddressValidator = (address: string) => boolean
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type BlockHandler<T = any, T2 = Array<unknown>> = (block: T) => Promise<{ txs: T2 }>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -18,8 +13,6 @@ const isTxWithAddresses = (tx: unknown): tx is { addresses: Array<string>; tx: u
 
 export interface RegistryArgs {
   addressFormatter?: AddressFormatter
-  /** Returns true if the (formatted) address is a valid address for the chain. Invalid addresses are not registered. */
-  addressValidator?: AddressValidator
   blockHandler?: BlockHandler
   transactionHandler: TransactionHandler
 }
@@ -30,14 +23,13 @@ export interface RegistryArgs {
  * unchained transaction payloads will be sent to any clients that have an address registered that was found in the transaction.
  */
 export class Registry {
-  // Map (not plain objects) so that client supplied strings can never collide with inherited object properties
+  // must be Maps: plain objects already have keys like "constructor", and subscribing to one crashed the server
   private clients = new Map<string, Set<string>>()
   private addresses = new Map<string, Map<string, ConnectionHandler>>()
 
   private handleBlock?: BlockHandler
   private handleTransaction: TransactionHandler
   private formatAddress: AddressFormatter = (address: string) => address.toLowerCase()
-  private validateAddress: AddressValidator = () => true
 
   private logger = new Logger({ namespace: ['unchained', 'common', 'api', 'registry'], level: process.env.LOG_LEVEL })
 
@@ -46,7 +38,6 @@ export class Registry {
     this.handleTransaction = args.transactionHandler
 
     if (args.addressFormatter) this.formatAddress = args.addressFormatter
-    if (args.addressValidator) this.validateAddress = args.addressValidator
   }
 
   private static toId(clientId: string, subscriptionId: string): string {
@@ -63,55 +54,28 @@ export class Registry {
   }
 
   /**
-   * Format and validate a client supplied address
-   *
-   * @returns the formatted address, or undefined if the address is not valid for this chain
-   */
-  toValidAddress(address: unknown): string | undefined {
-    if (typeof address !== 'string' || !address || address.length > MAX_ADDRESS_LENGTH) return
-
-    try {
-      const formatted = this.formatAddress(address)
-      if (!formatted || !this.validateAddress(formatted)) return
-      return formatted
-    } catch (err) {
-      return
-    }
-  }
-
-  /**
    * Subscribe to new pending/confirmed transactions for addresses by clientId
    *
    * @param clientId unique client uuid
    * @param subscriptionId unique identifier for a set of addresses
    * @param connection websocket client connection
-   * @param addresses list of addresses to subscribe to (invalid addresses are ignored)
-   *
-   * @returns newly registered addresses and the number of invalid addresses ignored
+   * @param addresses list of addresses to subscribe to
    */
   subscribe(
     clientId: string,
     subscriptionId: string,
     connection: ConnectionHandler,
     addresses: Array<string>
-  ): { subscribedAddresses: Array<string>; invalidCount: number } {
+  ): Array<string> {
     const id = Registry.toId(clientId, subscriptionId)
 
+    const clientAddresses = this.clients.get(id) ?? new Set<string>()
+    this.clients.set(id, clientAddresses)
+
     const subscribedAddresses: Array<string> = []
-    let invalidCount = 0
 
-    for (const rawAddress of addresses) {
-      const address = this.toValidAddress(rawAddress)
-      if (!address) {
-        invalidCount++
-        continue
-      }
-
-      let clientAddresses = this.clients.get(id)
-      if (!clientAddresses) {
-        clientAddresses = new Set<string>()
-        this.clients.set(id, clientAddresses)
-      }
+    addresses.forEach((address) => {
+      address = this.formatAddress(address)
 
       let connections = this.addresses.get(address)
       if (!connections) {
@@ -122,9 +86,9 @@ export class Registry {
 
       clientAddresses.add(address)
       connections.set(id, connection)
-    }
+    })
 
-    return { subscribedAddresses, invalidCount }
+    return subscribedAddresses
   }
 
   /**
@@ -142,25 +106,32 @@ export class Registry {
 
     const unsubscribedAddresses: Array<string> = []
 
-    // addresses stored in the registry are already formatted, so only client supplied addresses are formatted
-    const toUnregister = addresses.length
-      ? addresses.map((address) => this.toValidAddress(address)).filter((address): address is string => !!address)
-      : Array.from(clientAddresses)
+    const unregister = (address: string) => {
+      address = this.formatAddress(address)
 
-    for (const address of toUnregister) {
       // unregister address from client
-      if (!clientAddresses.delete(address)) continue
+      clientAddresses.delete(address)
 
       const connections = this.addresses.get(address)
-      if (!connections) continue
+      if (connections) {
+        // unregister client from address
+        connections.delete(id)
 
-      // unregister client from address
-      connections.delete(id)
+        // delete address from registery if no clients are registered anymore
+        if (!connections.size) {
+          this.addresses.delete(address)
+          unsubscribedAddresses.push(address)
+        }
+      }
+    }
 
-      // delete address from registery if no clients are registered anymore
-      if (!connections.size) {
-        this.addresses.delete(address)
-        unsubscribedAddresses.push(address)
+    if (!addresses.length) {
+      for (const address of clientAddresses) {
+        unregister(address)
+      }
+    } else {
+      for (const address of addresses) {
+        unregister(address)
       }
     }
 

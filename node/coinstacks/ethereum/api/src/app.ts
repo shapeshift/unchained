@@ -8,7 +8,6 @@ import {
   ConnectionHandler,
   Registry,
   TransactionHandler,
-  handleProcessErrors,
   WS_MAX_PAYLOAD,
 } from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
@@ -21,8 +20,6 @@ export const logger = new Logger({
   namespace: ['unchained', 'coinstacks', 'ethereum', 'api'],
   level: process.env.LOG_LEVEL,
 })
-
-handleProcessErrors(logger)
 
 const main = async () => {
   const app = express()

@@ -98,14 +98,14 @@ export abstract class BaseConnectionHandler {
   }
 
   private close(interval: NodeJS.Timeout): void {
-    // error and close events can both fire for the same connection
+    // both the error and close events call this, so only clean up once
     if (this.closed) return
     this.closed = true
 
     this.pingTimeout && clearTimeout(this.pingTimeout)
     clearInterval(interval)
 
-    // close is invoked from websocket event listeners, so any error thrown here would be uncaught
+    // runs inside a websocket event listener, so an uncaught error here would crash the process
     try {
       this.onClose()
     } catch (err) {

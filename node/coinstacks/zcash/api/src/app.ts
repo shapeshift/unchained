@@ -9,7 +9,6 @@ import {
   Registry,
   BlockHandler,
   TransactionHandler,
-  handleProcessErrors,
   WS_MAX_PAYLOAD,
 } from '@shapeshiftoss/common-api'
 import { getAddresses, NewBlock, Tx as BlockbookTx, WebsocketClient } from '@shapeshiftoss/blockbook'
@@ -28,8 +27,6 @@ const logger = new Logger({
   namespace: ['unchained', 'coinstacks', 'zcash', 'api'],
   level: process.env.LOG_LEVEL,
 })
-
-handleProcessErrors(logger)
 
 const app = express()
 
@@ -68,12 +65,7 @@ const transactionHandler: TransactionHandler<BlockbookTx, utxo.Tx> = async (bloc
   return { addresses, tx }
 }
 
-const registry = new Registry({
-  addressFormatter: formatAddress,
-  addressValidator: utxo.validateZcashAddress,
-  blockHandler,
-  transactionHandler,
-})
+const registry = new Registry({ addressFormatter: formatAddress, blockHandler, transactionHandler })
 
 const blockbook = new WebsocketClient(
   INDEXER_WS_URL,
