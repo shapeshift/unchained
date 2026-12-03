@@ -4,6 +4,7 @@ import morgan from 'morgan'
 import cors from 'cors'
 import { ValidateError } from 'tsoa'
 import { ApiError, NotFoundError } from '.'
+import { getClientIp } from './utils'
 
 export function errorHandler(err: Error, _: Request, res: Response, next: NextFunction): Response | void {
   if (err instanceof ValidateError) {
@@ -67,7 +68,7 @@ export const requestLogger = morgan<Request, Response>(
       aborted: !res.writableFinished,
       cache: res.getHeader('x-cache'),
       requestBytes: Number(req.headers['content-length'] ?? 0),
-      ip: req.headers['cf-connecting-ip'] ?? req.headers['x-real-ip'] ?? req.socket.remoteAddress,
+      ip: getClientIp(req),
       userAgent: req.headers['user-agent'],
       origin: req.headers['origin'] ?? req.headers['referer'],
     })

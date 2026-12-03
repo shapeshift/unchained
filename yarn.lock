@@ -1860,6 +1860,7 @@ __metadata:
     "@shapeshiftoss/websocket": "npm:^10.0.0"
     "@types/ws": "npm:^8.5.10"
     bignumber.js: "npm:^9.1.2"
+    ipaddr.js: "npm:1.9.1"
     ws: "npm:^8.15.0"
   languageName: unknown
   linkType: soft

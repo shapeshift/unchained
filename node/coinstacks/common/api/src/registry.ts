@@ -17,6 +17,12 @@ export interface RegistryArgs {
   transactionHandler: TransactionHandler
 }
 
+const MAX_SUBSCRIPTIONS_PER_CONNECTION = 250
+const MAX_ADDRESSES_PER_CONNECTION = 10000
+const MAX_ADDRESS_LENGTH = 128
+
+export class SubscriptionLimitError extends Error {}
+
 /**
  * The registry keeps track of all client websocket connections and their associated addresses that have been registered.
  * Upon receiving new block or transaction messages from the server side websocket connection to the node,
@@ -24,7 +30,7 @@ export interface RegistryArgs {
  */
 export class Registry {
   // must be Maps: plain objects already have keys like "constructor", and subscribing to one crashed the server
-  private clients = new Map<string, Set<string>>()
+  private clients = new Map<string, Map<string, Set<string>>>() // clientId to subscriptionId to addresses
   private addresses = new Map<string, Map<string, ConnectionHandler>>()
 
   private handleBlock?: BlockHandler
@@ -60,6 +66,7 @@ export class Registry {
    * @param subscriptionId unique identifier for a set of addresses
    * @param connection websocket client connection
    * @param addresses list of addresses to subscribe to
+   * @throws SubscriptionLimitError if any limit is exceeded, registering nothing
    */
   subscribe(
     clientId: string,
@@ -69,14 +76,41 @@ export class Registry {
   ): Array<string> {
     const id = Registry.toId(clientId, subscriptionId)
 
-    const clientAddresses = this.clients.get(id) ?? new Set<string>()
-    this.clients.set(id, clientAddresses)
+    const subscriptions = this.clients.get(clientId) ?? new Map<string, Set<string>>()
+    const existing = subscriptions.get(subscriptionId)
+
+    if (!existing && subscriptions.size >= MAX_SUBSCRIPTIONS_PER_CONNECTION) {
+      throw new SubscriptionLimitError(`subscriptions max ${MAX_SUBSCRIPTIONS_PER_CONNECTION}`)
+    }
+
+    const subscription = existing ?? new Set<string>()
+
+    let connectionAddresses = 0
+    for (const s of subscriptions.values()) connectionAddresses += s.size
+
+    const newAddresses = new Set<string>()
+
+    for (const address of addresses) {
+      if (address.length > MAX_ADDRESS_LENGTH) {
+        throw new SubscriptionLimitError(`address length max ${MAX_ADDRESS_LENGTH}`)
+      }
+
+      const formattedAddress = this.formatAddress(address)
+      if (subscription.has(formattedAddress) || newAddresses.has(formattedAddress)) continue
+
+      newAddresses.add(formattedAddress)
+
+      if (connectionAddresses + newAddresses.size > MAX_ADDRESSES_PER_CONNECTION) {
+        throw new SubscriptionLimitError(`addresses per connection max ${MAX_ADDRESSES_PER_CONNECTION}`)
+      }
+    }
+
+    this.clients.set(clientId, subscriptions)
+    subscriptions.set(subscriptionId, subscription)
 
     const subscribedAddresses: Array<string> = []
 
-    addresses.forEach((address) => {
-      address = this.formatAddress(address)
-
+    newAddresses.forEach((address) => {
       let connections = this.addresses.get(address)
       if (!connections) {
         connections = new Map<string, ConnectionHandler>()
@@ -84,7 +118,7 @@ export class Registry {
         subscribedAddresses.push(address)
       }
 
-      clientAddresses.add(address)
+      subscription.add(address)
       connections.set(id, connection)
     })
 
@@ -95,14 +129,26 @@ export class Registry {
    * Unsubscribe from new pending/confirmed transactions for addresses by clientId
    *
    * @param clientId unique client uuid
-   * @param subscriptionId unique identifier for a set of addresses
+   * @param subscriptionId unique identifier for a set of addresses (empty string will unsubscribe from every subscription of the client)
    * @param addresses list of addresses to unsubscribe (empty array will unsubscribe from all currently registered addresses)
    */
   unsubscribe(clientId: string, subscriptionId: string, addresses: Array<string>): Array<string> {
+    if (subscriptionId) return this.unsubscribeSubscription(clientId, subscriptionId, addresses)
+
+    const unsubscribedAddresses: Array<string> = []
+    for (const id of this.clients.get(clientId)?.keys() ?? []) {
+      unsubscribedAddresses.push(...this.unsubscribeSubscription(clientId, id, addresses))
+    }
+
+    return unsubscribedAddresses
+  }
+
+  private unsubscribeSubscription(clientId: string, subscriptionId: string, addresses: Array<string>): Array<string> {
     const id = Registry.toId(clientId, subscriptionId)
 
-    const clientAddresses = this.clients.get(id)
-    if (!clientAddresses) return []
+    const subscriptions = this.clients.get(clientId)
+    const subscription = subscriptions?.get(subscriptionId)
+    if (!subscriptions || !subscription) return []
 
     const unsubscribedAddresses: Array<string> = []
 
@@ -110,14 +156,14 @@ export class Registry {
       address = this.formatAddress(address)
 
       // unregister address from client
-      clientAddresses.delete(address)
+      subscription.delete(address)
 
       const connections = this.addresses.get(address)
       if (connections) {
         // unregister client from address
         connections.delete(id)
 
-        // delete address from registery if no clients are registered anymore
+        // delete address from registry if no clients are registered anymore
         if (!connections.size) {
           this.addresses.delete(address)
           unsubscribedAddresses.push(address)
@@ -126,7 +172,7 @@ export class Registry {
     }
 
     if (!addresses.length) {
-      for (const address of clientAddresses) {
+      for (const address of subscription) {
         unregister(address)
       }
     } else {
@@ -135,8 +181,9 @@ export class Registry {
       }
     }
 
-    // delete client from registery if no addresses are registered anymore
-    if (!clientAddresses.size) this.clients.delete(id)
+    // delete subscription, then client, from registry if no addresses are registered anymore
+    if (!subscription.size) subscriptions.delete(subscriptionId)
+    if (!subscriptions.size) this.clients.delete(clientId)
 
     return unsubscribedAddresses
   }

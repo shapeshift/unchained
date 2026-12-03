@@ -1,6 +1,5 @@
 import express from 'express'
 import { join } from 'path'
-import { Server } from 'ws'
 import swaggerUi from 'swagger-ui-express'
 import { Logger } from '@shapeshiftoss/logger'
 import {
@@ -9,7 +8,7 @@ import {
   Registry,
   BlockHandler,
   TransactionHandler,
-  WS_MAX_PAYLOAD,
+  createWebsocketServer,
 } from '@shapeshiftoss/common-api'
 import { getAddresses, NewBlock, Tx as BlockbookTx, WebsocketClient } from '@shapeshiftoss/blockbook'
 import { utxo } from '@shapeshiftoss/common-api'
@@ -78,7 +77,7 @@ const blockbook = new WebsocketClient(
 )
 
 const server = app.listen(PORT, () => logger.info('Server started'))
-const wsServer = new Server({ server, maxPayload: WS_MAX_PAYLOAD })
+const wsServer = createWebsocketServer(server)
 
 wsServer.on('connection', (connection) => {
   ConnectionHandler.start(connection, registry, blockbook, logger)

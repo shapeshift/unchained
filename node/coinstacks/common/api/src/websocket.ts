@@ -1,10 +1,62 @@
+import { IncomingMessage, Server as HttpServer } from 'http'
+import ipaddr from 'ipaddr.js'
 import { Logger } from '@shapeshiftoss/logger'
 import { AddressSubscriptionClient, BaseConnectionHandler } from '@shapeshiftoss/websocket'
-import WebSocket from 'ws'
-import { Registry } from './registry'
+import WebSocket, { Server } from 'ws'
+import { Registry, SubscriptionLimitError } from './registry'
+import { getClientIp } from './utils'
 
-// max client message size (ws default is 100 MiB), still fits subscribes with tens of thousands of addresses
-export const WS_MAX_PAYLOAD = 4 * 1024 * 1024
+// max client message size (ws default is 100 MiB)
+const WS_MAX_PAYLOAD = 512 * 1024
+
+const MAX_CONNECTIONS_PER_IP = 16
+const MAX_SUBSCRIPTION_ID_LENGTH = 128
+
+// groups ipv6 clients by /64, since a single host is typically assigned a whole /64
+const ipKey = (req: IncomingMessage): string => {
+  const ip = getClientIp(req)
+  if (!ipaddr.isValid(ip)) return ip
+
+  const addr = ipaddr.process(ip)
+  if (addr.kind() === 'ipv4') return addr.toString()
+
+  return (addr as ipaddr.IPv6).parts
+    .slice(0, 4)
+    .map((part) => part.toString(16))
+    .join(':')
+}
+
+export const createWebsocketServer = (server: HttpServer): Server => {
+  const connectionsByIp = new Map<string, number>()
+
+  const wsServer = new Server({
+    server,
+    maxPayload: WS_MAX_PAYLOAD,
+    verifyClient: ({ req }, done) => {
+      // refuse the upgrade once this ip is at its connection limit
+      if ((connectionsByIp.get(ipKey(req)) ?? 0) >= MAX_CONNECTIONS_PER_IP) {
+        return done(false, 429, 'too many connections from this ip')
+      }
+
+      done(true)
+    },
+  })
+
+  wsServer.on('connection', (websocket, req) => {
+    const key = ipKey(req)
+
+    // counted here instead of verifyClient, since an upgrade can still abort after verifying
+    connectionsByIp.set(key, (connectionsByIp.get(key) ?? 0) + 1)
+
+    websocket.once('close', () => {
+      const remaining = (connectionsByIp.get(key) ?? 1) - 1
+      if (remaining) connectionsByIp.set(key, remaining)
+      else connectionsByIp.delete(key)
+    })
+  })
+
+  return wsServer
+}
 
 export type Topics = 'txs'
 
@@ -22,7 +74,13 @@ export interface Methods {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function isTxsTopicData(data: any): data is TxsTopicData {
-  return data && typeof data === 'object' && data.topic === 'txs' && Array.isArray(data.addresses)
+  return (
+    data &&
+    typeof data === 'object' &&
+    data.topic === 'txs' &&
+    Array.isArray(data.addresses) &&
+    data.addresses.every((address: unknown) => typeof address === 'string')
+  )
 }
 
 export class ConnectionHandler extends BaseConnectionHandler {
@@ -80,19 +138,17 @@ export class ConnectionHandler extends BaseConnectionHandler {
   }
 
   onClose(): void {
-    const unsubscribedAddresses: Array<string> = []
-
-    for (const subscriptionId of this.subscriptionIds) {
-      const addresses = this.registry.unsubscribe(this.clientId, subscriptionId, [])
-      unsubscribedAddresses.push(...addresses)
-    }
-
-    this.client.unsubscribeAddresses(this.registry.getAddresses(), unsubscribedAddresses)
+    this.handleUnsubscribeTxs('')
   }
 
   private handleSubscribeTxs(subscriptionId: string, data?: TxsTopicData): void {
-    if (!subscriptionId) {
+    if (!subscriptionId || typeof subscriptionId !== 'string') {
       this.sendError('subscriptionId required', subscriptionId)
+      return
+    }
+
+    if (subscriptionId.length > MAX_SUBSCRIPTION_ID_LENGTH) {
+      this.sendError(`subscriptionId length max ${MAX_SUBSCRIPTION_ID_LENGTH}`, subscriptionId)
       return
     }
 
@@ -101,29 +157,25 @@ export class ConnectionHandler extends BaseConnectionHandler {
       return
     }
 
-    this.subscriptionIds.add(subscriptionId)
+    let subscribedAddresses: Array<string>
+    try {
+      subscribedAddresses = this.registry.subscribe(this.clientId, subscriptionId, this, data.addresses)
+    } catch (err) {
+      this.sendError(err instanceof SubscriptionLimitError ? err.message : 'invalid address', subscriptionId)
+      return
+    }
 
-    const subscribedAddresses = this.registry.subscribe(this.clientId, subscriptionId, this, data.addresses)
-
-    this.client.subscribeAddresses(this.registry.getAddresses(), subscribedAddresses)
+    // only addresses new to the registry are returned, so empty means the upstream address list is unchanged
+    if (subscribedAddresses.length) this.client.subscribeAddresses(this.registry.getAddresses(), subscribedAddresses)
   }
 
   private handleUnsubscribeTxs(subscriptionId: string, data?: TxsTopicData): void {
-    const unsubscribedAddresses: Array<string> = []
+    // without a subscriptionId every subscription is removed entirely
+    const addresses = subscriptionId ? data?.addresses ?? [] : []
+    const unsubscribedAddresses = this.registry.unsubscribe(this.clientId, subscriptionId, addresses)
 
-    if (subscriptionId) {
-      if (!data?.addresses?.length) this.subscriptionIds.delete(subscriptionId)
-      const addresses = this.registry.unsubscribe(this.clientId, subscriptionId, data?.addresses ?? [])
-      unsubscribedAddresses.push(...addresses)
-    } else {
-      for (const subscriptionId of this.subscriptionIds) {
-        const addresses = this.registry.unsubscribe(this.clientId, subscriptionId, [])
-        unsubscribedAddresses.push(...addresses)
-      }
-
-      this.subscriptionIds.clear()
+    if (unsubscribedAddresses.length) {
+      this.client.unsubscribeAddresses(this.registry.getAddresses(), unsubscribedAddresses)
     }
-
-    this.client.unsubscribeAddresses(this.registry.getAddresses(), unsubscribedAddresses)
   }
 }

@@ -2,10 +2,19 @@ import { ApiError as BlockbookApiError } from '@shapeshiftoss/blockbook'
 import { ApiError } from '.'
 import axios, { CreateAxiosDefaults, isAxiosError } from 'axios'
 import axiosRetry, { isNetworkOrIdempotentRequestError } from 'axios-retry'
-import { STATUS_CODES } from 'http'
+import { IncomingMessage, STATUS_CODES } from 'http'
 import { BaseError as ViemError } from 'viem'
 
 const MAX_PAGE_SIZE = 100
+
+const header = (req: IncomingMessage, name: string): string | undefined => {
+  const value = req.headers[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
+// prefers the cloudflare client ip since the socket address is the railway proxy
+export const getClientIp = (req: IncomingMessage): string =>
+  header(req, 'cf-connecting-ip') ?? header(req, 'x-real-ip') ?? req.socket.remoteAddress ?? ''
 
 // matches the moralis sdk error shape without depending on @moralisweb3/common-core directly
 const isMoralisError = (err: unknown): err is Error & { details?: { status?: number } } =>
