@@ -7,23 +7,29 @@ import (
 	"sync"
 )
 
+const (
+	maxSubscriptionsPerConnection = 250
+	maxAddressesPerConnection     = 10000
+	maxAddressLength              = 128
+)
+
 type Registrar interface {
-	Subscribe(clientID string, subscriptionID string, addrs []string, msg chan<- []byte)
+	Subscribe(clientID string, subscriptionID string, addrs []string, msg chan<- []byte) error
 	Unsubscribe(clientID string, subscriptionID string, addrs []string, msg chan<- []byte)
 	Publish(addrs []string, data interface{})
 }
 
 type Registry struct {
 	m sync.RWMutex
-	// ID to addresses
-	clients map[string]map[string]struct{}
+	// clientID to subscriptionID to addresses
+	clients map[string]map[string]map[string]struct{}
 	// addresses to ID to msgChan
 	addresses map[string]map[string]chan<- []byte
 }
 
 func NewRegistry() *Registry {
 	return &Registry{
-		clients:   make(map[string]map[string]struct{}),
+		clients:   make(map[string]map[string]map[string]struct{}),
 		addresses: make(map[string]map[string]chan<- []byte),
 	}
 }
@@ -37,42 +43,96 @@ func fromID(id string) (string, string) {
 	return parts[0], parts[1]
 }
 
-// Subscribe addresses to a client with a dedicated msgChan to push messages back to the client
-func (r *Registry) Subscribe(clientID string, subscriptionID string, addrs []string, msgChan chan<- []byte) {
+// Subscribe addresses to a client with a dedicated msgChan, registering nothing if any limit is exceeded
+func (r *Registry) Subscribe(clientID string, subscriptionID string, addrs []string, msgChan chan<- []byte) error {
 	id := toID(clientID, subscriptionID)
+
+	if subscriptionID == "" {
+		return fmt.Errorf("subscriptionId required")
+	}
+
+	if len(addrs) == 0 {
+		return fmt.Errorf("addresses required")
+	}
 
 	r.m.Lock()
 	defer r.m.Unlock()
 
-	if _, ok := r.clients[id]; !ok {
-		r.clients[id] = make(map[string]struct{})
+	subscriptions := r.clients[clientID]
+	subscription, exists := subscriptions[subscriptionID]
+
+	if !exists && len(subscriptions) >= maxSubscriptionsPerConnection {
+		return fmt.Errorf("subscriptions max %d", maxSubscriptionsPerConnection)
 	}
 
+	newAddrs := make(map[string]struct{})
 	for _, addr := range addrs {
+		if len(addr) > maxAddressLength {
+			return fmt.Errorf("address length max %d", maxAddressLength)
+		}
+		if _, ok := subscription[addr]; !ok {
+			newAddrs[addr] = struct{}{}
+		}
+	}
+
+	connectionAddrs := len(newAddrs)
+	for _, s := range subscriptions {
+		connectionAddrs += len(s)
+	}
+
+	if connectionAddrs > maxAddressesPerConnection {
+		return fmt.Errorf("addresses per connection max %d", maxAddressesPerConnection)
+	}
+
+	if subscriptions == nil {
+		subscriptions = make(map[string]map[string]struct{})
+		r.clients[clientID] = subscriptions
+	}
+
+	if subscription == nil {
+		subscription = make(map[string]struct{})
+		subscriptions[subscriptionID] = subscription
+	}
+
+	for addr := range newAddrs {
 		if _, ok := r.addresses[addr]; !ok {
 			r.addresses[addr] = make(map[string]chan<- []byte)
 		}
 
-		r.clients[id][addr] = struct{}{}
+		subscription[addr] = struct{}{}
 		r.addresses[addr][id] = msgChan
 	}
+
+	return nil
 }
 
-// Unsubscribe addresses from a client.
-// If no addresses are provided, unregister the client and all associated addresses.
+// Unsubscribe addresses from a client subscription, or from every subscription of the client if subscriptionID is empty.
+// If no addresses are provided, the subscription is removed with all of its addresses.
 func (r *Registry) Unsubscribe(clientID string, subscriptionID string, addrs []string, msgChan chan<- []byte) {
-	id := toID(clientID, subscriptionID)
-
 	r.m.Lock()
 	defer r.m.Unlock()
 
-	if _, ok := r.clients[id]; !ok {
+	if subscriptionID != "" {
+		r.unsubscribe(clientID, subscriptionID, addrs)
 		return
 	}
 
-	unregister := func(id string, addr string) {
+	for subscriptionID := range r.clients[clientID] {
+		r.unsubscribe(clientID, subscriptionID, addrs)
+	}
+}
+
+func (r *Registry) unsubscribe(clientID string, subscriptionID string, addrs []string) {
+	id := toID(clientID, subscriptionID)
+
+	subscription, ok := r.clients[clientID][subscriptionID]
+	if !ok {
+		return
+	}
+
+	unregister := func(addr string) {
 		// unregister address from client
-		delete(r.clients[id], addr)
+		delete(subscription, addr)
 
 		// unregister client from address
 		delete(r.addresses[addr], id)
@@ -84,14 +144,19 @@ func (r *Registry) Unsubscribe(clientID string, subscriptionID string, addrs []s
 	}
 
 	if len(addrs) == 0 {
-		for addr := range r.clients[id] {
-			unregister(id, addr)
+		for addr := range subscription {
+			unregister(addr)
 		}
-
-		delete(r.clients, id)
 	} else {
 		for _, addr := range addrs {
-			unregister(id, addr)
+			unregister(addr)
+		}
+	}
+
+	if len(subscription) == 0 {
+		delete(r.clients[clientID], subscriptionID)
+		if len(r.clients[clientID]) == 0 {
+			delete(r.clients, clientID)
 		}
 	}
 }

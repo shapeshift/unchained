@@ -3,7 +3,6 @@ package cosmossdk
 import (
 	"math/big"
 
-	ws "github.com/gorilla/websocket"
 	"github.com/shapeshift/unchained/shared/api"
 	"github.com/shapeshift/unchained/shared/websocket"
 	"golang.org/x/sync/errgroup"
@@ -13,7 +12,7 @@ type RouteHandler interface {
 	// WS
 	StartWebsocket() error
 	StopWebsocket()
-	NewWebsocketConnection(conn *ws.Conn, manager *websocket.Manager)
+	WebsocketRegistrar() websocket.Registrar
 
 	// REST
 	GetInfo() (api.Info, error)

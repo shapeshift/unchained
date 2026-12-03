@@ -9,7 +9,6 @@ import (
 	coretypes "github.com/cometbft/cometbft/rpc/core/types"
 	"github.com/cometbft/cometbft/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	ws "github.com/gorilla/websocket"
 	"github.com/pkg/errors"
 	"github.com/shapeshift/unchained/shared/api"
 	"github.com/shapeshift/unchained/shared/cosmossdk"
@@ -54,9 +53,8 @@ func (h *Handler) ValidateCoinSpecific(handler interface{}) error {
 	return nil
 }
 
-func (h *Handler) NewWebsocketConnection(conn *ws.Conn, manager *websocket.Manager) {
-	c := websocket.NewConnection(conn, h.WSClient, manager)
-	c.Start()
+func (h *Handler) WebsocketRegistrar() websocket.Registrar {
+	return h.WSClient
 }
 
 func (h *Handler) StartWebsocket() error {

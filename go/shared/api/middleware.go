@@ -47,7 +47,7 @@ func Logger() mux.MiddlewareFunc {
 				"statusCode":     sw.status,
 				"responseTime":   duration.String(),
 				"responseTimeMs": float64(duration.Microseconds()) / 1000,
-				"ip":             clientIP(r),
+				"ip":             ClientIP(r),
 				"userAgent":      r.UserAgent(),
 				"origin":         origin(r),
 			})
@@ -63,8 +63,8 @@ func Logger() mux.MiddlewareFunc {
 	}
 }
 
-// clientIP prefers the cloudflare client ip since RemoteAddr is the railway proxy
-func clientIP(r *http.Request) string {
+// ClientIP prefers the cloudflare client ip since RemoteAddr is the railway proxy
+func ClientIP(r *http.Request) string {
 	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" {
 		return ip
 	}
