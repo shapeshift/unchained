@@ -1,7 +1,6 @@
-import { PublicKey } from '@solana/web3.js'
 import axios, { isAxiosError } from 'axios'
 import type { Request, Response } from 'express'
-import { isAddress } from 'viem'
+import { isValidAddress, normalizeAddress } from '@shapeshiftoss/address-validation'
 
 const ALCHEMY_API_KEY = process.env.ALCHEMY_API_KEY
 
@@ -35,7 +34,6 @@ interface ChainConfig {
   method: string
   params: (tokenAddress: string) => unknown
   parse: (r: unknown) => TokenMetadataPayload
-  validateAddress: (tokenAddress: string) => boolean
 }
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
@@ -55,57 +53,42 @@ const parseSolana = (r: unknown): TokenMetadataPayload => {
   }
 }
 
-const isValidSolanaAddress = (address: string): boolean => {
-  try {
-    new PublicKey(address)
-    return true
-  } catch {
-    return false
-  }
-}
-
 const CHAIN_CONFIGS: Record<string, ChainConfig> = {
   'eip155:1': {
     url: `https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'alchemy_getTokenMetadata',
     params: (a) => [a],
     parse: parseEvm,
-    validateAddress: isAddress,
   },
   'eip155:10': {
     url: `https://opt-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'alchemy_getTokenMetadata',
     params: (a) => [a],
     parse: parseEvm,
-    validateAddress: isAddress,
   },
   'eip155:137': {
     url: `https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'alchemy_getTokenMetadata',
     params: (a) => [a],
     parse: parseEvm,
-    validateAddress: isAddress,
   },
   'eip155:8453': {
     url: `https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'alchemy_getTokenMetadata',
     params: (a) => [a],
     parse: parseEvm,
-    validateAddress: isAddress,
   },
   'eip155:42161': {
     url: `https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'alchemy_getTokenMetadata',
     params: (a) => [a],
     parse: parseEvm,
-    validateAddress: isAddress,
   },
   'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp': {
     url: `https://solana-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}`,
     method: 'getAsset',
     params: (a) => ({ id: a }),
     parse: parseSolana,
-    validateAddress: isValidSolanaAddress,
   },
 }
 
@@ -132,12 +115,12 @@ export class TokenMetadata {
       return
     }
 
-    if (!config.validateAddress(tokenAddress)) {
+    if (!isValidAddress(chainId, tokenAddress)) {
       res.status(422).json({ error: 'Invalid tokenAddress' })
       return
     }
 
-    const cacheKey = `${chainId}:${tokenAddress}`
+    const cacheKey = `${chainId}:${normalizeAddress(chainId, tokenAddress)}`
     const cached = this.requestCache[cacheKey]
     if (cached) {
       res.set('X-Cache', 'HIT').json({ chainId, tokenAddress, ...cached })
