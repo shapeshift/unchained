@@ -6,8 +6,7 @@ import { isValidAddress, isValidEvmAddress, normalizeAddress } from '@shapeshift
 const OFAC_SDN_URL = 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML'
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
-// Non-EVM chains whose web chain adapters screen addresses through this service
-const SCREENED_CHAIN_IDS = [
+const NON_EVM_SCREENED_CHAIN_IDS = [
   'bip122:000000000019d6689c085ae165831e93',
   'bip122:12a765e31ffd4059bada1e25190f6e98',
   'bip122:000000000000000000651ef99cb9fcbe',
@@ -20,12 +19,12 @@ const SCREENED_CHAIN_IDS = [
   'tron:0x2b6653dc',
 ]
 
-// EVM keys are lowercase so a bad checksum still matches; undefined for chains we don't screen
 const toScreeningKey = (address: string): string | undefined => {
+  // Lowercased before validating so an EVM address with a bad checksum still matches
   const lowercase = address.toLowerCase()
   if (isValidEvmAddress(lowercase)) return lowercase
 
-  const chainId = SCREENED_CHAIN_IDS.find((id) => isValidAddress(id, address))
+  const chainId = NON_EVM_SCREENED_CHAIN_IDS.find((id) => isValidAddress(id, address))
   return chainId && normalizeAddress(chainId, address)
 }
 
