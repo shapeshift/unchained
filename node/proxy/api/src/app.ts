@@ -104,7 +104,7 @@ const main = async () => {
   app.post('/api/v1/kyber/:chain([a-z0-9-]+)/api/v1/route/build', kyber.handler.bind(kyber))
 
   const symbiosis = new Symbiosis(logger)
-  app.post('/api/v1/symbiosis/v2/quote', symbiosis.handler.bind(symbiosis))
+  app.post(['/api/v1/symbiosis/v2/quote', '/api/v1/symbiosis/v2/swap'], symbiosis.handler.bind(symbiosis))
   app.get(
     '/api/v1/symbiosis/v2/tx/:chainId([0-9]+)/:txHash(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64})',
     symbiosis.handler.bind(symbiosis)
