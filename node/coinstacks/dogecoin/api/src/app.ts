@@ -12,7 +12,7 @@ import {
 } from '@shapeshiftoss/common-api'
 import { getAddresses, NewBlock, Tx as BlockbookTx, WebsocketClient } from '@shapeshiftoss/blockbook'
 import { utxo } from '@shapeshiftoss/common-api'
-import { formatAddress, service } from './controller'
+import { service } from './controller'
 import { RegisterRoutes } from './routes'
 
 const PORT = process.env.PORT ?? 3000
@@ -66,7 +66,11 @@ const transactionHandler: TransactionHandler<BlockbookTx, utxo.Tx> = async (bloc
   return { addresses, tx }
 }
 
-const registry = new Registry({ addressFormatter: formatAddress, blockHandler, transactionHandler })
+const registry = new Registry({
+  chainId: 'bip122:00000000001a91e3dace36e2be3bf030',
+  blockHandler,
+  transactionHandler,
+})
 
 const blockbook = new WebsocketClient(
   INDEXER_WS_URL,

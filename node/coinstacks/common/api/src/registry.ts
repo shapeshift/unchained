@@ -1,3 +1,4 @@
+import { normalizeAddress } from '@shapeshiftoss/address-validation'
 import { Logger } from '@shapeshiftoss/logger'
 import { ConnectionHandler } from './websocket'
 
@@ -12,7 +13,7 @@ const isTxWithAddresses = (tx: unknown): tx is { addresses: Array<string>; tx: u
 }
 
 export interface RegistryArgs {
-  addressFormatter?: AddressFormatter
+  chainId: string
   blockHandler?: BlockHandler
   transactionHandler: TransactionHandler
 }
@@ -33,17 +34,16 @@ export class Registry {
   private clients = new Map<string, Map<string, Set<string>>>() // clientId to subscriptionId to addresses
   private addresses = new Map<string, Map<string, ConnectionHandler>>()
 
+  private chainId: string
   private handleBlock?: BlockHandler
   private handleTransaction: TransactionHandler
-  private formatAddress: AddressFormatter = (address: string) => address.toLowerCase()
 
   private logger = new Logger({ namespace: ['unchained', 'common', 'api', 'registry'], level: process.env.LOG_LEVEL })
 
   constructor(args: RegistryArgs) {
+    this.chainId = args.chainId
     this.handleBlock = args.blockHandler
     this.handleTransaction = args.transactionHandler
-
-    if (args.addressFormatter) this.formatAddress = args.addressFormatter
   }
 
   private static toId(clientId: string, subscriptionId: string): string {
@@ -59,13 +59,21 @@ export class Registry {
     return Array.from(this.addresses.keys())
   }
 
+  private toValidAddress(address: string): string | undefined {
+    try {
+      return normalizeAddress(this.chainId, address)
+    } catch (err) {
+      return
+    }
+  }
+
   /**
    * Subscribe to new pending/confirmed transactions for addresses by clientId
    *
    * @param clientId unique client uuid
    * @param subscriptionId unique identifier for a set of addresses
    * @param connection websocket client connection
-   * @param addresses list of addresses to subscribe to
+   * @param addresses list of addresses to subscribe to (invalid addresses are ignored)
    * @throws SubscriptionLimitError if any limit is exceeded, registering nothing
    */
   subscribe(
@@ -73,7 +81,7 @@ export class Registry {
     subscriptionId: string,
     connection: ConnectionHandler,
     addresses: Array<string>
-  ): Array<string> {
+  ): { subscribedAddresses: Array<string>; invalidCount: number } {
     const id = Registry.toId(clientId, subscriptionId)
 
     const subscriptions = this.clients.get(clientId) ?? new Map<string, Set<string>>()
@@ -89,21 +97,29 @@ export class Registry {
     for (const s of subscriptions.values()) connectionAddresses += s.size
 
     const newAddresses = new Set<string>()
+    let invalidCount = 0
 
     for (const address of addresses) {
       if (address.length > MAX_ADDRESS_LENGTH) {
         throw new SubscriptionLimitError(`address length max ${MAX_ADDRESS_LENGTH}`)
       }
 
-      const formattedAddress = this.formatAddress(address)
-      if (subscription.has(formattedAddress) || newAddresses.has(formattedAddress)) continue
+      const validAddress = this.toValidAddress(address)
+      if (!validAddress) {
+        invalidCount++
+        continue
+      }
 
-      newAddresses.add(formattedAddress)
+      if (subscription.has(validAddress) || newAddresses.has(validAddress)) continue
+
+      newAddresses.add(validAddress)
 
       if (connectionAddresses + newAddresses.size > MAX_ADDRESSES_PER_CONNECTION) {
         throw new SubscriptionLimitError(`addresses per connection max ${MAX_ADDRESSES_PER_CONNECTION}`)
       }
     }
+
+    if (invalidCount === addresses.length) return { subscribedAddresses: [], invalidCount }
 
     this.clients.set(clientId, subscriptions)
     subscriptions.set(subscriptionId, subscription)
@@ -122,7 +138,7 @@ export class Registry {
       connections.set(id, connection)
     })
 
-    return subscribedAddresses
+    return { subscribedAddresses, invalidCount }
   }
 
   /**
@@ -153,8 +169,6 @@ export class Registry {
     const unsubscribedAddresses: Array<string> = []
 
     const unregister = (address: string) => {
-      address = this.formatAddress(address)
-
       // unregister address from client
       subscription.delete(address)
 
@@ -177,7 +191,8 @@ export class Registry {
       }
     } else {
       for (const address of addresses) {
-        unregister(address)
+        const validAddress = this.toValidAddress(address)
+        if (validAddress) unregister(validAddress)
       }
     }
 
@@ -219,8 +234,9 @@ export class Registry {
   }
 
   private publishTransaction(addresses: string[], tx: unknown) {
-    addresses.forEach((address) => {
-      address = this.formatAddress(address)
+    addresses.forEach((txAddress) => {
+      const address = this.toValidAddress(txAddress)
+      if (!address) return
 
       const connections = this.addresses.get(address)
       if (!connections) return

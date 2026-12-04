@@ -157,13 +157,17 @@ export class ConnectionHandler extends BaseConnectionHandler {
       return
     }
 
-    let subscribedAddresses: Array<string>
+    let result: ReturnType<Registry['subscribe']>
     try {
-      subscribedAddresses = this.registry.subscribe(this.clientId, subscriptionId, this, data.addresses)
+      result = this.registry.subscribe(this.clientId, subscriptionId, this, data.addresses)
     } catch (err) {
       this.sendError(err instanceof SubscriptionLimitError ? err.message : 'invalid address', subscriptionId)
       return
     }
+
+    const { subscribedAddresses, invalidCount } = result
+
+    if (invalidCount) this.sendError(`invalid addresses ignored: ${invalidCount}`, subscriptionId)
 
     // only addresses new to the registry are returned, so empty means the upstream address list is unchanged
     if (subscribedAddresses.length) this.client.subscribeAddresses(this.registry.getAddresses(), subscribedAddresses)

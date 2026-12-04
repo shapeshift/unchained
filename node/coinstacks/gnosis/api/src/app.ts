@@ -50,7 +50,7 @@ const transactionHandler: TransactionHandler<evm.Tx, evm.Tx> = async (tx) => {
   return { addresses: service.getAddresses(tx), tx }
 }
 
-const registry = new Registry({ addressFormatter: evm.formatAddress, transactionHandler })
+const registry = new Registry({ chainId: 'eip155:100', transactionHandler })
 service.transactionHandler = registry.onTransaction.bind(registry)
 
 const server = app.listen(PORT, () => logger.info('Server started'))
