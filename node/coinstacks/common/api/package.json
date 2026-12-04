@@ -14,7 +14,7 @@
     "watch": "yarn run -T tsc --watch"
   },
   "dependencies": {
-    "@shapeshiftoss/address-validation": "^1.0.0",
+    "@shapeshiftoss/address-validation": "^1.1.0",
     "@shapeshiftoss/blockbook": "^10.0.0",
     "@shapeshiftoss/websocket": "^10.0.0",
     "bignumber.js": "^9.1.2",
