@@ -46,6 +46,11 @@ export class WebsocketClient extends AddressSubscriptionWebsocketClient {
 
       if (!res.data) return
 
+      if ('error' in res.data) {
+        this.logger.error({ fn: 'onMessage', id: res.id }, `blockbook error: ${res.data.error.message}`)
+        return
+      }
+
       switch (res.id) {
         case 'newBlock':
           if ('hash' in res.data) {
@@ -101,7 +106,7 @@ export class WebsocketClient extends AddressSubscriptionWebsocketClient {
       jsonrpc: '2.0',
       id: 'newTx',
       method: 'subscribeAddresses',
-      params: { addresses: this.addresses, newBlockTxs: true },
+      params: { addresses: this.addresses },
     }
   }
 }

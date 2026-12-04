@@ -18,9 +18,13 @@ export interface SubscriptionResponse {
   subscribed: boolean
 }
 
+export interface ErrorResponse {
+  error: { message: string }
+}
+
 export interface WebsocketRepsonse {
   id: string
-  data: NewBlock | NewTx | SubscriptionResponse
+  data: NewBlock | NewTx | SubscriptionResponse | ErrorResponse
 }
 
 /**

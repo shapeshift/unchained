@@ -36,7 +36,7 @@ export const handleError = (err: unknown): ApiError => {
     return new ApiError(
       err.response?.statusText || 'Internal Server Error',
       err.response?.status ?? 500,
-      JSON.stringify(err.response?.data.error) || err.response?.data.message || err.message
+      JSON.stringify(err.response?.data?.error) || err.response?.data?.message || err.message
     )
   }
 
