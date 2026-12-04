@@ -24,18 +24,11 @@ export const logger = new Logger({
 
 const blockbook = new Blockbook({ httpURL: INDEXER_URL, wsURL: INDEXER_WS_URL, apiKey: INDEXER_API_KEY, logger })
 
-const isXpub = (pubkey: string): boolean => {
-  return pubkey.startsWith('dgub')
-}
-
-export const formatAddress = (address: string): string => address
-
 export const service = new Service({
   blockbook,
   rpcUrl: RPC_URL,
   rpcApiKey: RPC_API_KEY,
-  isXpub,
-  addressFormatter: formatAddress,
+  chainId: 'bip122:00000000001a91e3dace36e2be3bf030',
 })
 
 // assign service to be used for all instances of UTXO

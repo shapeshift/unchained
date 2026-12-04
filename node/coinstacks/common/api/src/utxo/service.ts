@@ -1,7 +1,8 @@
 import axios from 'axios'
+import { isValidXpub, normalizeAddress } from '@shapeshiftoss/address-validation'
 import BN from 'bignumber.js'
 import type { Blockbook, Tx as BlockbookTx } from '@shapeshiftoss/blockbook'
-import type { AddressFormatter, BadRequestError, BaseAPI, RPCRequest, RPCResponse, SendTxBody } from '../'
+import type { BadRequestError, BaseAPI, RPCRequest, RPCResponse, SendTxBody } from '../'
 import { ApiError } from '../'
 import type { Account, Address, API, NetworkFee, NetworkFees, RawTx, Tx, TxHistory, Utxo } from './models'
 import { exponentialDelay, handleError, rpcId, validatePageSize } from '../utils'
@@ -26,38 +27,46 @@ export interface ServiceArgs {
   blockbook: Blockbook
   rpcUrl: string
   rpcApiKey?: string
-  isXpub: (pubkey: string) => boolean
-  addressFormatter?: AddressFormatter
+  chainId: string
 }
 
 export class Service implements Omit<BaseAPI, 'getInfo'>, API {
-  readonly isXpub: (pubkey: string) => boolean
-
+  private readonly chainId: string
   private readonly blockbook: Blockbook
   private readonly rpcUrl: string
   private readonly rpcApiKey?: string
 
-  private formatAddress: AddressFormatter = (address: string) => address.toLowerCase()
-
   constructor(args: ServiceArgs) {
+    this.chainId = args.chainId
     this.blockbook = args.blockbook
-    this.isXpub = args.isXpub
     this.rpcUrl = args.rpcUrl
     this.rpcApiKey = args.rpcApiKey
+  }
 
-    if (args.addressFormatter) this.formatAddress = args.addressFormatter
+  private parsePubkey(pubkey: string): { isXpub: boolean; pubkey: string } {
+    if (isValidXpub(this.chainId, pubkey)) return { isXpub: true, pubkey }
+
+    try {
+      return { isXpub: false, pubkey: normalizeAddress(this.chainId, pubkey) }
+    } catch {
+      throw new ApiError('Bad Request', 400, `Invalid pubkey: ${pubkey}`)
+    }
   }
 
   async getAccount(pubkey: string): Promise<Account> {
     try {
-      const data = await (() => {
-        if (this.isXpub(pubkey)) {
-          return this.blockbook.getXpub(pubkey, undefined, undefined, undefined, undefined, 'tokenBalances', 'derived')
-        }
-
-        const address = this.formatAddress(pubkey)
-        return this.blockbook.getAddress(address, undefined, undefined, undefined, undefined, 'basic')
-      })()
+      const { isXpub, pubkey: blockbookPubkey } = this.parsePubkey(pubkey)
+      const data = await (isXpub
+        ? this.blockbook.getXpub(
+            blockbookPubkey,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            'tokenBalances',
+            'derived'
+          )
+        : this.blockbook.getAddress(blockbookPubkey, undefined, undefined, undefined, undefined, 'basic'))
 
       // list of all used addresses with additional derived addresses up to gap limit of 20, including any detected balances
       const addresses = data.tokens?.map<Address>((token) => ({
@@ -115,14 +124,10 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
         }
       })()
 
-      const data = await (() => {
-        if (this.isXpub(pubkey)) {
-          return this.blockbook.getXpub(pubkey, curCursor.page, pageSize, undefined, undefined, 'txs')
-        }
-
-        const address = this.formatAddress(pubkey)
-        return this.blockbook.getAddress(address, curCursor.page, pageSize, undefined, undefined, 'txs')
-      })()
+      const { isXpub, pubkey: blockbookPubkey } = this.parsePubkey(pubkey)
+      const data = await (isXpub
+        ? this.blockbook.getXpub(blockbookPubkey, curCursor.page, pageSize, undefined, undefined, 'txs')
+        : this.blockbook.getAddress(blockbookPubkey, curCursor.page, pageSize, undefined, undefined, 'txs'))
 
       curCursor.page++
 
@@ -165,7 +170,7 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
 
   async getUtxos(pubkey: string): Promise<Array<Utxo>> {
     try {
-      const data = await this.blockbook.getUtxo(pubkey)
+      const data = await this.blockbook.getUtxo(this.parsePubkey(pubkey).pubkey)
       return data.map((utxo) => {
         if (utxo.address) return utxo
         return { ...utxo, address: pubkey }

@@ -1,5 +1,4 @@
 import { Blockbook } from '@shapeshiftoss/blockbook'
-import { bech32 } from 'bech32'
 import { Get, Response, Route, Tags } from 'tsoa'
 import { BadRequestError, BaseAPI, InternalServerError, utxo } from '../../../common/api/src'
 import { Service } from '../../../common/api/src/utxo/service'
@@ -25,22 +24,11 @@ export const logger = new Logger({
 
 const blockbook = new Blockbook({ httpURL: INDEXER_URL, wsURL: INDEXER_WS_URL, apiKey: INDEXER_API_KEY, logger })
 
-const isXpub = (pubkey: string): boolean => {
-  return pubkey.startsWith('xpub') || pubkey.startsWith('ypub') || pubkey.startsWith('zpub')
-}
-
-export const formatAddress = (address: string): string => {
-  if (bech32.decodeUnsafe(address.toLowerCase())?.prefix === 'bc') return address.toLowerCase()
-
-  return address
-}
-
 export const service = new Service({
   blockbook,
   rpcUrl: RPC_URL,
   rpcApiKey: RPC_API_KEY,
-  isXpub,
-  addressFormatter: formatAddress,
+  chainId: 'bip122:000000000019d6689c085ae165831e93',
 })
 
 // assign service to be used for all instances of UTXO

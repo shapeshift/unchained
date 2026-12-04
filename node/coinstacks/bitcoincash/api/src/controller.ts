@@ -1,5 +1,4 @@
 import { Blockbook } from '@shapeshiftoss/blockbook'
-import { bech32 } from 'bech32'
 import { Get, Response, Route, Tags } from 'tsoa'
 import { BadRequestError, BaseAPI, InternalServerError, utxo } from '../../../common/api/src'
 import { Service } from '../../../common/api/src/utxo/service'
@@ -25,32 +24,11 @@ export const logger = new Logger({
 
 const blockbook = new Blockbook({ httpURL: INDEXER_URL, wsURL: INDEXER_WS_URL, apiKey: INDEXER_API_KEY, logger })
 
-const isXpub = (pubkey: string): boolean => {
-  return pubkey.startsWith('xpub') || pubkey.startsWith('ypub') || pubkey.startsWith('zpub')
-}
-
-export const formatAddress = (address: string): string => {
-  // Bitcoin Cash addresses can actually be prefixed with the network and still be addresses as part of the CashAddr spec
-  // These look just like your regular URIs, prefixed with the network
-  // but are different from `bitcoin:`, `litecoin:` etc prefixed strings, which are actually BIP-21 URIs, see:
-  // Bitcoin BIP21 URIs: https://github.com/bitcoin/bips/blob/master/bip-0021.mediawiki#abnf-grammar
-  // Bitcoin Cash CashAddr addresses: https://reference.cash/protocol/blockchain/encoding/cashaddr
-  if (address.startsWith('bitcoincash') || bech32.decodeUnsafe(address.toLowerCase())?.prefix === 'bc')
-    return address.toLowerCase()
-
-  // Slap the prefix in if it isn't present, blockbook only understands prefixed CashAddrs
-  // https://github.com/bitcoincashorg/bitcoincash.org/blob/master/spec/cashaddr.md#prefix
-  if (address.startsWith('q')) return `bitcoincash:${address.toLowerCase()}`
-
-  return address
-}
-
 export const service = new Service({
   blockbook,
   rpcUrl: RPC_URL,
   rpcApiKey: RPC_API_KEY,
-  isXpub,
-  addressFormatter: formatAddress,
+  chainId: 'bip122:000000000000000000651ef99cb9fcbe',
 })
 
 // assign service to be used for all instances of UTXO
