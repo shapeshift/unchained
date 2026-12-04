@@ -1829,7 +1829,6 @@ __metadata:
   dependencies:
     "@shapeshiftoss/blockbook": "npm:^10.0.0"
     "@shapeshiftoss/common-api": "npm:^10.0.0"
-    bech32: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
 
@@ -1839,7 +1838,6 @@ __metadata:
   dependencies:
     "@shapeshiftoss/blockbook": "npm:^10.0.0"
     "@shapeshiftoss/common-api": "npm:^10.0.0"
-    bech32: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
 
@@ -1882,7 +1880,6 @@ __metadata:
   dependencies:
     "@shapeshiftoss/blockbook": "npm:^10.0.0"
     "@shapeshiftoss/common-api": "npm:^10.0.0"
-    bech32: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
 
@@ -1910,7 +1907,6 @@ __metadata:
   dependencies:
     "@shapeshiftoss/blockbook": "npm:^10.0.0"
     "@shapeshiftoss/common-api": "npm:^10.0.0"
-    bech32: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
 
@@ -1980,7 +1976,6 @@ __metadata:
   dependencies:
     "@shapeshiftoss/blockbook": "npm:^10.0.0"
     "@shapeshiftoss/common-api": "npm:^10.0.0"
-    bech32: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
 

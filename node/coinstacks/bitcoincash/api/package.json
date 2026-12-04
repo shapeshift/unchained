@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@shapeshiftoss/blockbook": "^10.0.0",
-    "@shapeshiftoss/common-api": "^10.0.0",
-    "bech32": "^2.0.0"
+    "@shapeshiftoss/common-api": "^10.0.0"
   }
 }
