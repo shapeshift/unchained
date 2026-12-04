@@ -1,10 +1,15 @@
-import { ConnectionHandler, middleware, Registry, TransactionHandler, WS_MAX_PAYLOAD } from '@shapeshiftoss/common-api'
+import {
+  ConnectionHandler,
+  middleware,
+  Registry,
+  TransactionHandler,
+  createWebsocketServer,
+} from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
 import { Logs } from '@solana/web3.js'
 import express from 'express'
 import { join } from 'path'
 import swaggerUi from 'swagger-ui-express'
-import { Server } from 'ws'
 import { Tx } from './models'
 import { RegisterRoutes } from './routes'
 import { getTransaction } from './utils'
@@ -67,7 +72,7 @@ const helius = new WebsocketClient(WS_URL, {
 })
 
 const server = app.listen(PORT, () => logger.info('Server started'))
-const wsServer = new Server({ server, maxPayload: WS_MAX_PAYLOAD })
+const wsServer = createWebsocketServer(server)
 
 wsServer.on('connection', (connection) => {
   ConnectionHandler.start(connection, registry, helius, logger)

@@ -17,6 +17,7 @@
     "@shapeshiftoss/blockbook": "^10.0.0",
     "@shapeshiftoss/websocket": "^10.0.0",
     "bignumber.js": "^9.1.2",
+    "ipaddr.js": "1.9.1",
     "ws": "^8.15.0"
   },
   "devDependencies": {

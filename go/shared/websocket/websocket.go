@@ -3,7 +3,6 @@ package websocket
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"sync"
 	"time"
 
@@ -45,27 +44,27 @@ type MessageResponse struct {
 
 // Connection represents a single websocket connection on the unchained api server
 type Connection struct {
-	clientID        string
-	conn            *websocket.Conn
-	doneChan        chan struct{}
-	handler         Registrar
-	manager         *Manager
-	msgChan         chan []byte
-	subscriptionIDs map[string]struct{}
-	ticker          *time.Ticker
-	m               sync.Mutex
+	clientID string
+	conn     *websocket.Conn
+	doneChan chan struct{}
+	handler  Registrar
+	manager  *Manager
+	msgChan  chan []byte
+	release  func()
+	ticker   *time.Ticker
+	m        sync.Mutex
 }
 
-// NewConnection defines the connection and registers it with the manager
-func NewConnection(conn *websocket.Conn, handler Registrar, manager *Manager) *Connection {
+// NewConnection defines the connection and registers it with the manager, calling release once it stops
+func NewConnection(conn *websocket.Conn, handler Registrar, manager *Manager, release func()) *Connection {
 	c := &Connection{
-		clientID:        uuid.NewString(),
-		conn:            conn,
-		doneChan:        make(chan struct{}),
-		handler:         handler,
-		manager:         manager,
-		msgChan:         make(chan []byte, msgBufferSize),
-		subscriptionIDs: make(map[string]struct{}),
+		clientID: uuid.NewString(),
+		conn:     conn,
+		doneChan: make(chan struct{}),
+		handler:  handler,
+		manager:  manager,
+		msgChan:  make(chan []byte, msgBufferSize),
+		release:  release,
 	}
 
 	c.manager.register <- c
@@ -122,10 +121,9 @@ func (c *Connection) Start() {
 
 // Stop the websocket connection by unsubscribing all client subscriptions and unregistering the client from the manager.
 func (c *Connection) Stop() {
-	for subscriptionID := range c.subscriptionIDs {
-		c.handler.Unsubscribe(c.clientID, subscriptionID, nil, c.msgChan)
-	}
+	c.handler.Unsubscribe(c.clientID, "", nil, c.msgChan)
 
+	c.release()
 	c.manager.unregister <- c
 
 	logger.Debugf("Stop: clientID: %s (total: %d)", c.clientID, c.manager.ConnectionCount())
@@ -179,24 +177,12 @@ func (c *Connection) read() {
 			}
 		case "subscribe":
 			logger.Debugf("Subscribe: clientID: %s, subscriptionID: %s, addresses: %v", c.clientID, r.SubscriptionID, r.Data.Addresses)
-			c.subscriptionIDs[r.SubscriptionID] = struct{}{}
-			c.handler.Subscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
+			if err := c.handler.Subscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan); err != nil {
+				c.writeError(err.Error(), r.SubscriptionID)
+			}
 		case "unsubscribe":
 			logger.Debugf("Unsubscribe: clientID: %s, subscriptionID: %s, addresses: %v", c.clientID, r.SubscriptionID, r.Data.Addresses)
-			if r.SubscriptionID != "" {
-				if len(r.Data.Addresses) == 0 {
-					delete(c.subscriptionIDs, r.SubscriptionID)
-				}
-				c.handler.Unsubscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
-			} else {
-				subscriptionIDs := maps.Keys(c.subscriptionIDs)
-				for subscriptionID := range subscriptionIDs {
-					if len(r.Data.Addresses) == 0 {
-						delete(c.subscriptionIDs, subscriptionID)
-					}
-					c.handler.Unsubscribe(c.clientID, subscriptionID, r.Data.Addresses, c.msgChan)
-				}
-			}
+			c.handler.Unsubscribe(c.clientID, r.SubscriptionID, r.Data.Addresses, c.msgChan)
 		default:
 			c.writeError(fmt.Sprintf("%s method not implemented", r.Method), r.SubscriptionID)
 		}

@@ -131,13 +131,20 @@ func (a *API) ValidatePagingParams(w http.ResponseWriter, r *http.Request, defau
 }
 
 func (a *API) Websocket(w http.ResponseWriter, r *http.Request) {
-	conn, err := upgrader.Upgrade(w, r, nil)
+	release, err := a.manager.Admit(api.ClientIP(r))
 	if err != nil {
-		api.HandleError(w, http.StatusInternalServerError, err.Error())
+		api.HandleError(w, http.StatusTooManyRequests, err.Error())
 		return
 	}
 
-	a.handler.NewWebsocketConnection(conn, a.manager)
+	// Upgrade has already written the error response on failure
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		release()
+		return
+	}
+
+	websocket.NewConnection(conn, a.handler.WebsocketRegistrar(), a.manager, release).Start()
 }
 
 func (a *API) Info(w http.ResponseWriter, r *http.Request) {
