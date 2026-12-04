@@ -2,7 +2,7 @@ import { AsyncCache, createAxiosRetry } from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
 import Bottleneck from 'bottleneck'
 import { Request, Response } from 'express'
-import { getAddress, isAddress } from 'viem'
+import { isValidEvmAddress, normalizeEvmAddress } from '@shapeshiftoss/address-validation'
 
 const BLOCKSCOUT_API_KEY = process.env.BLOCKSCOUT_API_KEY
 const RFOX_METADATA_IPFS_HASH = process.env.RFOX_METADATA_IPFS_HASH
@@ -247,12 +247,12 @@ export class Rfox {
   async epochsHandler(req: Request, res: Response): Promise<void> {
     const { address } = req.params
 
-    if (!isAddress(address)) {
+    if (!isValidEvmAddress(address)) {
       res.status(422).json({ error: 'Invalid address' })
       return
     }
 
-    const stakingAddress = getAddress(address)
+    const stakingAddress = normalizeEvmAddress(address)
 
     try {
       const epochs = (await this.getEpochs()).map((epoch) => ({

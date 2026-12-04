@@ -1,11 +1,32 @@
 import axios from 'axios'
-import { bech32, bech32m } from 'bech32'
 import { XMLParser } from 'fast-xml-parser'
 import { Logger } from '@shapeshiftoss/logger'
-import { getAddress, isAddress } from 'viem'
+import { isValidAddress, isValidEvmAddress, normalizeAddress } from '@shapeshiftoss/address-validation'
 
 const OFAC_SDN_URL = 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_ADVANCED.XML'
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+const NON_EVM_SCREENED_CHAIN_IDS = [
+  'bip122:000000000019d6689c085ae165831e93',
+  'bip122:12a765e31ffd4059bada1e25190f6e98',
+  'bip122:000000000000000000651ef99cb9fcbe',
+  'bip122:00000000001a91e3dace36e2be3bf030',
+  'bip122:00040fe8ec8471911baa1db1266ea15d',
+  'cosmos:cosmoshub-4',
+  'cosmos:thorchain-1',
+  'cosmos:mayachain-mainnet-v1',
+  'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+  'tron:0x2b6653dc',
+]
+
+const toScreeningKey = (address: string): string | undefined => {
+  // Lowercased before validating so an EVM address with a bad checksum still matches
+  const lowercase = address.toLowerCase()
+  if (isValidEvmAddress(lowercase)) return lowercase
+
+  const chainId = NON_EVM_SCREENED_CHAIN_IDS.find((id) => isValidAddress(id, address))
+  return chainId && normalizeAddress(chainId, address)
+}
 
 const ADDITIONAL_SANCTIONED_ADDRESSES = [
   '0x0eAaec4e8299409faaA93e81eF5Ed49d1CA90b69',
@@ -710,11 +731,8 @@ export class Ofac {
   }
 
   async validateAddress(address: string): Promise<{ valid: boolean }> {
-    if (this.sanctionedAddresses.has(this.normalizeAddress(address))) {
-      return { valid: false }
-    }
-
-    return { valid: true }
+    const screeningKey = toScreeningKey(address.trim())
+    return { valid: !screeningKey || !this.sanctionedAddresses.has(screeningKey) }
   }
 
   private async fetchAndParseOfacList(): Promise<Set<string>> {
@@ -722,7 +740,8 @@ export class Ofac {
     const addresses = this.parseXml(data)
 
     for (const address of ADDITIONAL_SANCTIONED_ADDRESSES) {
-      addresses.add(this.normalizeAddress(address))
+      const screeningKey = toScreeningKey(address)
+      if (screeningKey) addresses.add(screeningKey)
     }
 
     return addresses
@@ -797,9 +816,8 @@ export class Ofac {
 
             for (const detail of detailList) {
               const addr = typeof detail === 'string' ? detail : detail['#text']
-              if (typeof addr === 'string' && addr.trim()) {
-                addresses.add(this.normalizeAddress(addr.trim()))
-              }
+              const screeningKey = typeof addr === 'string' ? toScreeningKey(addr.trim()) : undefined
+              if (screeningKey) addresses.add(screeningKey)
             }
           }
         }
@@ -807,12 +825,6 @@ export class Ofac {
     }
 
     return addresses
-  }
-
-  private normalizeAddress(address: string): string {
-    if (isAddress(address, { strict: false })) return getAddress(address)
-    if (bech32.decodeUnsafe(address) || bech32m.decodeUnsafe(address)) return address.toLowerCase()
-    return address
   }
 
   stop(): void {
