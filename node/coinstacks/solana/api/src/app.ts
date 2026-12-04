@@ -62,7 +62,7 @@ const transactionHandler: TransactionHandler<Logs, Tx> = async (log) => {
 }
 
 const registry = new Registry({
-  addressFormatter: (address: string) => address,
+  chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
   transactionHandler,
 })
 

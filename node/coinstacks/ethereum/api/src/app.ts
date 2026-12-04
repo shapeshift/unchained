@@ -53,7 +53,7 @@ const main = async () => {
     return { addresses: service.getAddresses(tx), tx }
   }
 
-  const registry = new Registry({ addressFormatter: evm.formatAddress, transactionHandler })
+  const registry = new Registry({ chainId: 'eip155:1', transactionHandler })
 
   service.transactionHandler = registry.onTransaction.bind(registry)
 
