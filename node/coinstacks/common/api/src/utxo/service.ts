@@ -43,7 +43,7 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
     this.rpcApiKey = args.rpcApiKey
   }
 
-  private parsePubkey(pubkey: string): { isXpub: boolean; pubkey: string } {
+  private validatePubkey(pubkey: string): { isXpub: boolean; pubkey: string } {
     if (isValidXpub(this.chainId, pubkey)) return { isXpub: true, pubkey }
 
     try {
@@ -55,18 +55,10 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
 
   async getAccount(pubkey: string): Promise<Account> {
     try {
-      const { isXpub, pubkey: blockbookPubkey } = this.parsePubkey(pubkey)
-      const data = await (isXpub
-        ? this.blockbook.getXpub(
-            blockbookPubkey,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            'tokenBalances',
-            'derived'
-          )
-        : this.blockbook.getAddress(blockbookPubkey, undefined, undefined, undefined, undefined, 'basic'))
+      const valid = this.validatePubkey(pubkey)
+      const data = await (valid.isXpub
+        ? this.blockbook.getXpub(valid.pubkey, undefined, undefined, undefined, undefined, 'tokenBalances', 'derived')
+        : this.blockbook.getAddress(valid.pubkey, undefined, undefined, undefined, undefined, 'basic'))
 
       // list of all used addresses with additional derived addresses up to gap limit of 20, including any detected balances
       const addresses = data.tokens?.map<Address>((token) => ({
@@ -124,10 +116,10 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
         }
       })()
 
-      const { isXpub, pubkey: blockbookPubkey } = this.parsePubkey(pubkey)
-      const data = await (isXpub
-        ? this.blockbook.getXpub(blockbookPubkey, curCursor.page, pageSize, undefined, undefined, 'txs')
-        : this.blockbook.getAddress(blockbookPubkey, curCursor.page, pageSize, undefined, undefined, 'txs'))
+      const valid = this.validatePubkey(pubkey)
+      const data = await (valid.isXpub
+        ? this.blockbook.getXpub(valid.pubkey, curCursor.page, pageSize, undefined, undefined, 'txs')
+        : this.blockbook.getAddress(valid.pubkey, curCursor.page, pageSize, undefined, undefined, 'txs'))
 
       curCursor.page++
 
@@ -170,7 +162,7 @@ export class Service implements Omit<BaseAPI, 'getInfo'>, API {
 
   async getUtxos(pubkey: string): Promise<Array<Utxo>> {
     try {
-      const data = await this.blockbook.getUtxo(this.parsePubkey(pubkey).pubkey)
+      const data = await this.blockbook.getUtxo(this.validatePubkey(pubkey).pubkey)
       return data.map((utxo) => {
         if (utxo.address) return utxo
         return { ...utxo, address: pubkey }
