@@ -12,12 +12,17 @@ const deploy = {
 
 const replicas = { 'us-west2': 1 }
 
+// root files need a leading slash: gitignore-style patterns without one match at any depth
+const nodeBuildFiles = ['node/Dockerfile', '/package.json', '/yarn.lock', '/.yarnrc.yml', '/.yarn/**', '/tsconfig.json']
+
 const nodeWatchPatterns = (...excludedCommonDirs: ('evm' | 'utxo')[]) => [
   'node/coinstacks/common/api/**',
   ...excludedCommonDirs.map((dir) => `!node/coinstacks/common/api/src/${dir}/**`),
   'node/packages/**',
-  'yarn.lock',
+  ...nodeBuildFiles,
 ]
+
+const goLocalDevFiles = ['build/Dockerfile.local', 'docker-compose.yml', 'Makefile', 'sample.env']
 
 export default defineRailway((ctx) => {
   const environment = ctx.environment ?? ''
@@ -39,15 +44,19 @@ export default defineRailway((ctx) => {
     dockerService(
       name,
       'node/Dockerfile',
-      [`node/${appDir}/api/**`, ...sharedWatchPatterns],
+      [`node/${appDir}/api/**`, `!node/${appDir}/api/nodemon.json`, ...sharedWatchPatterns],
       `node dist/${name}/api/src/app.js`
     )
 
-  const goService = (name: string, sharedWatchPatterns: string[]) =>
+  const goService = (name: string, sharedGoDirs: string[]) =>
     dockerService(
       name,
       `go/coinstacks/${name}/build/Dockerfile`,
-      ['go/shared/**', ...sharedWatchPatterns, `go/coinstacks/${name}/**`],
+      [
+        `go/coinstacks/${name}/**`,
+        ...goLocalDevFiles.map((file) => `!go/coinstacks/${name}/${file}`),
+        ...['static', 'shared', ...sharedGoDirs].map((dir) => `go/${dir}/**`),
+      ],
       '/go/bin/app -swagger swagger.json -swaggerui static/swaggerui'
     )
 
@@ -68,10 +77,10 @@ export default defineRailway((ctx) => {
         utxoCoinstacks.map((name) => nodeService(name, nodeWatchPatterns('evm')))
       ),
       group('CosmosSDK Chains', [
-        goService('cosmos', ['go/pkg/cosmos/**']),
-        goService('mayachain', ['go/lib/**', 'go/radix/**', 'go/pkg/mayachain/**']),
-        goService('thorchain', ['go/tsslib/**', 'go/pkg/thorchain/**']),
-        goService('thorchain-v1', ['go/tsslib/**', 'go/pkg/thorchain/**']),
+        goService('cosmos', ['pkg/cosmos']),
+        goService('mayachain', ['lib', 'radix', 'pkg/mayachain']),
+        goService('thorchain', ['tsslib', 'pkg/thorchain']),
+        goService('thorchain-v1', ['tsslib', 'pkg/thorchain']),
       ]),
     ],
   })
