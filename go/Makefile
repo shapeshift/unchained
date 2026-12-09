@@ -11,8 +11,8 @@ generate:
 	@for cs in $(COINSTACKS); do $(MAKE) -C $$cs install generate & done; wait
 
 install:
-	go install gotest.tools/gotestsum@latest
-	go install golang.org/x/tools/cmd/goimports@latest
+	go install gotest.tools/gotestsum@v1.13.0
+	go install golang.org/x/tools/cmd/goimports@v0.53.0
 	bash scripts/install-golangci-lint.sh 2.15.0 $(GOPATH)/bin/golangci-lint-2.15.0
 
 define build_mod

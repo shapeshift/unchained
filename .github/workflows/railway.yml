@@ -12,7 +12,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
   RAILWAY_PROJECT_ID: 05195bef-a3d6-40bf-82c5-459109319021
   RAILWAY_CLI_VERSION: 5.78.0
 
@@ -24,12 +23,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
 
@@ -39,6 +38,8 @@ jobs:
           npm i --prefix .railway --no-save --no-package-lock --no-audit --no-fund "railway@$(node -p "require('./package.json').devDependencies.railway")"
 
       - name: Apply Railway Config
+        env:
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
         run: |
           case "${{ github.ref_name }}" in
             main) environment=production ;;
