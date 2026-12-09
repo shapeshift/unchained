@@ -18,6 +18,7 @@ import { CoincapWebsocketClient } from './coincap'
 import { Ofac } from './ofac'
 import { TokenMetadata } from './tokenMetadata'
 import { Rfox } from './rfox'
+import { Onramper } from './onramper'
 
 const PORT = process.env.PORT ?? 3000
 const COINCAP_API_KEY = process.env.COINCAP_API_KEY
@@ -124,6 +125,9 @@ const main = async () => {
   app.get('/api/v1/rfox/metadata', rfox.metadataHandler.bind(rfox))
   app.get('/api/v1/rfox/closing-block/:chainId', rfox.closingBlockHandler.bind(rfox))
   app.get('/api/v1/rfox/epochs/:address', rfox.epochsHandler.bind(rfox))
+
+  const onramper = new Onramper(logger)
+  app.post('/api/v1/onramper/sign', onramper.handler.bind(onramper))
 
   // redirect any unmatched routes to docs
   app.get('/', async (_, res) => {
