@@ -41,7 +41,13 @@ With Indexer | No Indexer
 
 ## Deployment
 
-Coinstacks are deployed to [Railway](https://railway.com/). Each coinstack API has a `railway.json` config in its `api/` directory that defines the build and deploy settings. Railway auto-deploys from the repository on push.
+Coinstack APIs and the proxy are deployed to the `unchained` [Railway](https://railway.com/) project: `develop` to the `develop` environment and `main` to `production`. Services are declared in [`.railway/railway.ts`](.railway/railway.ts), and the `Railway Config` workflow runs `railway config apply` on every push to those branches. Service variables and custom domains are managed in the Railway dashboard, not in `.railway/railway.ts`.
+
+Preview changes locally before merging:
+
+```bash
+RAILWAY_PROJECT_ID=05195bef-a3d6-40bf-82c5-459109319021 railway config plan --environment develop
+```
 
 ## Notes
 
