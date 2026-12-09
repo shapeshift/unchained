@@ -12,17 +12,12 @@ const deploy = {
 
 const replicas = { 'us-west2': 1 }
 
-const nodeWatchPatterns = {
-  evm: ['node/coinstacks/common/api/**', '!node/coinstacks/common/api/src/utxo/**', 'node/packages/**', 'yarn.lock'],
-  utxo: ['node/coinstacks/common/api/**', '!node/coinstacks/common/api/src/evm/**', 'node/packages/**', 'yarn.lock'],
-  standalone: [
-    'node/coinstacks/common/api/**',
-    '!node/coinstacks/common/api/src/evm/**',
-    '!node/coinstacks/common/api/src/utxo/**',
-    'node/packages/**',
-    'yarn.lock',
-  ],
-}
+const nodeWatchPatterns = (...excludedCommonDirs: ('evm' | 'utxo')[]) => [
+  'node/coinstacks/common/api/**',
+  ...excludedCommonDirs.map((dir) => `!node/coinstacks/common/api/src/${dir}/**`),
+  'node/packages/**',
+  'yarn.lock',
+]
 
 export default defineRailway((ctx) => {
   const environment = ctx.environment ?? ''
@@ -32,32 +27,29 @@ export default defineRailway((ctx) => {
 
   const source = github('shapeshift/unchained', { branch, checkSuites: true })
 
-  const nodeService = (name: string, appDir: string, sharedWatchPatterns: string[]) =>
+  const dockerService = (name: string, dockerfilePath: string, watchPatterns: string[], startCommand: string) =>
     service(name, {
       source,
-      build: {
-        builder: 'DOCKERFILE',
-        dockerfilePath: 'node/Dockerfile',
-        watchPatterns: [`node/${appDir}/api/**`, ...sharedWatchPatterns],
-      },
-      deploy: { ...deploy, startCommand: `node dist/${name}/api/src/app.js` },
+      build: { builder: 'DOCKERFILE', dockerfilePath, watchPatterns },
+      deploy: { ...deploy, startCommand },
       replicas,
     })
 
-  const nodeCoinstack = (name: string, sharedWatchPatterns: string[]) =>
-    nodeService(name, `coinstacks/${name}`, sharedWatchPatterns)
+  const nodeService = (name: string, sharedWatchPatterns: string[], appDir = `coinstacks/${name}`) =>
+    dockerService(
+      name,
+      'node/Dockerfile',
+      [`node/${appDir}/api/**`, ...sharedWatchPatterns],
+      `node dist/${name}/api/src/app.js`
+    )
 
-  const goCoinstack = (name: string, sharedWatchPatterns: string[]) =>
-    service(name, {
-      source,
-      build: {
-        builder: 'DOCKERFILE',
-        dockerfilePath: `go/coinstacks/${name}/build/Dockerfile`,
-        watchPatterns: ['go/shared/**', ...sharedWatchPatterns, `go/coinstacks/${name}/**`],
-      },
-      deploy: { ...deploy, startCommand: '/go/bin/app -swagger swagger.json -swaggerui static/swaggerui' },
-      replicas,
-    })
+  const goService = (name: string, sharedWatchPatterns: string[]) =>
+    dockerService(
+      name,
+      `go/coinstacks/${name}/build/Dockerfile`,
+      ['go/shared/**', ...sharedWatchPatterns, `go/coinstacks/${name}/**`],
+      '/go/bin/app -swagger swagger.json -swaggerui static/swaggerui'
+    )
 
   const evmCoinstacks = ['arbitrum', 'avalanche', 'base', 'bnbsmartchain', 'ethereum', 'gnosis', 'optimism', 'polygon']
   const utxoCoinstacks = ['bitcoin', 'bitcoincash', 'dogecoin', 'litecoin', 'zcash']
@@ -65,21 +57,21 @@ export default defineRailway((ctx) => {
   return project('unchained', {
     variables: { managed: false },
     resources: [
-      nodeService('proxy', 'proxy', nodeWatchPatterns.standalone),
-      nodeCoinstack('solana', nodeWatchPatterns.standalone),
+      nodeService('proxy', nodeWatchPatterns('evm', 'utxo'), 'proxy'),
+      nodeService('solana', nodeWatchPatterns('evm', 'utxo')),
       group(
         'EVM Chains',
-        evmCoinstacks.map((name) => nodeCoinstack(name, nodeWatchPatterns.evm))
+        evmCoinstacks.map((name) => nodeService(name, nodeWatchPatterns('utxo')))
       ),
       group(
         'UTXO Chains',
-        utxoCoinstacks.map((name) => nodeCoinstack(name, nodeWatchPatterns.utxo))
+        utxoCoinstacks.map((name) => nodeService(name, nodeWatchPatterns('evm')))
       ),
       group('CosmosSDK Chains', [
-        goCoinstack('cosmos', ['go/pkg/cosmos/**']),
-        goCoinstack('mayachain', ['go/lib/**', 'go/radix/**', 'go/pkg/mayachain/**']),
-        goCoinstack('thorchain', ['go/tsslib/**', 'go/pkg/thorchain/**']),
-        goCoinstack('thorchain-v1', ['go/tsslib/**', 'go/pkg/thorchain/**']),
+        goService('cosmos', ['go/pkg/cosmos/**']),
+        goService('mayachain', ['go/lib/**', 'go/radix/**', 'go/pkg/mayachain/**']),
+        goService('thorchain', ['go/tsslib/**', 'go/pkg/thorchain/**']),
+        goService('thorchain-v1', ['go/tsslib/**', 'go/pkg/thorchain/**']),
       ]),
     ],
   })
