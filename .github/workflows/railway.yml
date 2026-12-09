@@ -1,0 +1,47 @@
+name: Railway Config
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  # never cancel an apply midway, queue the next one instead
+  group: 'railway-config-${{ github.ref_name }}'
+  cancel-in-progress: false
+
+env:
+  RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+  RAILWAY_PROJECT_ID: 05195bef-a3d6-40bf-82c5-459109319021
+  RAILWAY_CLI_VERSION: 5.78.0
+
+jobs:
+  apply:
+    name: Apply Railway Config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Install Railway CLI and SDK
+        run: |
+          npm i -g @railway/cli@${{ env.RAILWAY_CLI_VERSION }}
+          npm i --prefix .railway --no-save --no-package-lock --no-audit --no-fund "railway@$(node -p "require('./package.json').devDependencies.railway")"
+
+      - name: Apply Railway Config
+        run: |
+          case "${{ github.ref_name }}" in
+            main) environment=production ;;
+            *) environment=${{ github.ref_name }} ;;
+          esac
+          railway config apply --yes --environment "$environment"
