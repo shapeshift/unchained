@@ -59,6 +59,8 @@ const parseRedirectUrl = (value: unknown): string => {
     throw new CheckoutValidationError('Invalid redirectUrl')
   }
   const redirect = new URL(value)
+  // onramper rejects non-https redirects at session creation with redirect_unsafe
+  if (redirect.protocol !== 'https:') throw new CheckoutValidationError('Redirect must use https')
   if (!isAppOrigin(redirect.origin) || redirect.username || redirect.password) {
     throw new CheckoutValidationError('Redirect origin is not allowed')
   }
