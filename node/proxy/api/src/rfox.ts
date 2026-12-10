@@ -3,6 +3,7 @@ import { Logger } from '@shapeshiftoss/logger'
 import Bottleneck from 'bottleneck'
 import { Request, Response } from 'express'
 import { isValidEvmAddress, normalizeEvmAddress } from '@shapeshiftoss/address-validation'
+import { isRecord } from './utils'
 
 const BLOCKSCOUT_API_KEY = process.env.BLOCKSCOUT_API_KEY
 const RFOX_METADATA_IPFS_HASH = process.env.RFOX_METADATA_IPFS_HASH
@@ -62,8 +63,6 @@ type Epoch = {
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const isString = (value: unknown): value is string => typeof value === 'string'
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isMetadata = (value: unknown): value is Metadata =>
   isRecord(value) &&

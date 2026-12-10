@@ -5,6 +5,9 @@ import type { CachedResponse } from './cache'
 
 export const MB = 1024 * 1024
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const UPSTREAM_TIMEOUT_MS = 10_000
 
 // about 4x the largest body clients fetch (coingecko coins/list with platforms)
