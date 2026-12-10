@@ -1,7 +1,10 @@
-import { createPrivateKey, KeyObject, randomUUID, sign } from 'crypto'
-import { Request, Response } from 'express'
+import { createHash, createPrivateKey, KeyObject, randomUUID, sign } from 'crypto'
+import cors from 'cors'
+import { NextFunction, Request, Response } from 'express'
+import { isValidAddress } from '@shapeshiftoss/address-validation'
 import { getClientIp } from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
+import { isRecord } from './utils'
 
 const ONRAMPER_API_KEY = process.env.ONRAMPER_API_KEY
 const ONRAMPER_PRIVATE_KEY = process.env.ONRAMPER_PRIVATE_KEY
@@ -13,27 +16,16 @@ const WIDGET_URL = 'https://buy.onramper.com'
 const SIGNED_URL_TTL_MS = 5 * 60_000
 const EMPTY_BODY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 
-// signed redirects only return to our own frontends
+// only our own frontends may request signed links or receive their redirects
 const SHAPESHIFT_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*shapeshift\.com$/i
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|([a-z0-9-]+\.)+localhost)(:\d+)?$/i
 
-const parseOrigins = (value = ''): string[] =>
-  value
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      const url = URL.canParse(entry) ? new URL(entry) : undefined
-      if (!url || url.href !== `${url.origin}/`) {
-        throw new Error(`ONRAMPER_APP_ORIGINS entry is not a bare origin: ${entry}`)
-      }
-      return url.origin
-    })
+const isAppOrigin = (origin: string): boolean => SHAPESHIFT_ORIGIN.test(origin) || LOCAL_ORIGIN.test(origin)
 
-const EXTRA_APP_ORIGINS = parseOrigins(process.env.ONRAMPER_APP_ORIGINS)
-
-const isAppOrigin = (origin: string): boolean =>
-  SHAPESHIFT_ORIGIN.test(origin) || LOCAL_ORIGIN.test(origin) || EXTRA_APP_ORIGINS.includes(origin)
+type Wallet = {
+  chainId: string
+  address: string
+}
 
 type Checkout = {
   crypto: string
@@ -43,6 +35,7 @@ type Checkout = {
   language: string
   theme: 'light' | 'dark'
   redirectUrl?: string
+  wallet?: Wallet
 }
 
 const PATTERNS = {
@@ -52,7 +45,7 @@ const PATTERNS = {
   language: /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/,
 }
 
-const CHECKOUT_FIELDS = new Set(['crypto', 'fiat', 'action', 'amount', 'language', 'theme', 'redirectUrl'])
+const CHECKOUT_FIELDS = new Set(['crypto', 'fiat', 'action', 'amount', 'language', 'theme', 'redirectUrl', 'wallet'])
 
 class CheckoutValidationError extends Error {}
 
@@ -72,12 +65,18 @@ const parseRedirectUrl = (value: unknown): string => {
   return redirect.href
 }
 
-const parseCheckout = (input: unknown): Checkout => {
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    throw new CheckoutValidationError('Invalid checkout')
+const parseWallet = (value: unknown): Wallet => {
+  if (!isRecord(value)) throw new CheckoutValidationError('Invalid wallet')
+  const { chainId, address, ...rest } = value
+  if (Object.keys(rest).length || typeof chainId !== 'string' || typeof address !== 'string') {
+    throw new CheckoutValidationError('Invalid wallet')
   }
+  if (!isValidAddress(chainId, address)) throw new CheckoutValidationError('Invalid wallet address')
+  return { chainId, address }
+}
 
-  const body = input as Record<string, unknown>
+const parseCheckout = (body: unknown): Checkout => {
+  if (!isRecord(body)) throw new CheckoutValidationError('Invalid checkout')
 
   for (const key of Object.keys(body)) {
     if (!CHECKOUT_FIELDS.has(key)) throw new CheckoutValidationError(`Unknown field ${key}`)
@@ -103,7 +102,22 @@ const parseCheckout = (input: unknown): Checkout => {
 
   if (body.redirectUrl != null) checkout.redirectUrl = parseRedirectUrl(body.redirectUrl)
 
+  // sell sends from the user's wallet, so a receive address has nothing to prefill
+  if (body.wallet != null && action === 'buy') checkout.wallet = parseWallet(body.wallet)
+
   return checkout
+}
+
+const appCors = cors({ origin: true, methods: ['POST'], maxAge: 600 })
+
+// mounted ahead of the global open cors(), which would otherwise answer preflights from any origin
+export const onramperCors = (req: Request, res: Response, next: NextFunction): void => {
+  const origin = req.headers.origin
+  if (origin !== undefined && !isAppOrigin(origin)) {
+    res.status(403).json({ error: 'Origin not allowed' })
+    return
+  }
+  appCors(req, res, next)
 }
 
 const loadPrivateKey = (pem: string): KeyObject => {
@@ -121,9 +135,10 @@ export class Onramper {
   }
 
   // https://docs.onramper.com/docs/widget-sign-a-url-v2
-  private signWidgetUrl(checkout: Checkout, now = new Date()): string {
+  private signWidgetUrl(checkout: Checkout, clientIp: string, now = new Date()): string {
     const fields = new URLSearchParams({
       apiKey: ONRAMPER_API_KEY as string,
+      endUserIpHash: createHash('sha256').update(clientIp).digest('hex'),
       isAddressEditable: 'true',
       mode: checkout.action,
       defaultCrypto: checkout.crypto,
@@ -139,6 +154,8 @@ export class Onramper {
     } else if (checkout.amount) {
       fields.set('defaultAmount', checkout.amount)
     }
+
+    if (checkout.wallet) fields.set('wallets', `${checkout.crypto}:${checkout.wallet.address}`)
 
     if (checkout.redirectUrl) {
       fields.set('successRedirectUrl', checkout.redirectUrl)
@@ -172,9 +189,17 @@ export class Onramper {
 
     try {
       const checkout = parseCheckout(req.body)
-      const url = this.signWidgetUrl(checkout)
+      const ip = getClientIp(req)
+      if (!ip) throw new Error('Client ip unavailable')
+      const url = this.signWidgetUrl(checkout, ip)
       this.logger.info(
-        { ip: getClientIp(req), action: checkout.action, crypto: checkout.crypto, fiat: checkout.fiat },
+        {
+          ip,
+          action: checkout.action,
+          crypto: checkout.crypto,
+          fiat: checkout.fiat,
+          walletChainId: checkout.wallet?.chainId,
+        },
         'Onramper widget url signed'
       )
       res.status(200).json({ url })

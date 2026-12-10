@@ -18,7 +18,7 @@ import { CoincapWebsocketClient } from './coincap'
 import { Ofac } from './ofac'
 import { TokenMetadata } from './tokenMetadata'
 import { Rfox } from './rfox'
-import { Onramper } from './onramper'
+import { Onramper, onramperCors } from './onramper'
 
 const PORT = process.env.PORT ?? 3000
 const COINCAP_API_KEY = process.env.COINCAP_API_KEY
@@ -37,6 +37,8 @@ const main = async () => {
 
   // must be set before the first app.use, since express reads it when it creates the router
   app.set('case sensitive routing', true)
+
+  app.use('/api/v1/onramper/sign', onramperCors)
 
   app.use(...middleware.common())
 
