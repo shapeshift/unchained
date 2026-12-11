@@ -23,6 +23,11 @@ const canonicalIp = (ip: string): string => {
   }
 }
 
+export const ipv4Network = (ip: string): string => `${ipaddr.IPv4.networkAddressFromCIDR(`${ip}/24`).toString()}/24`
+
+export const ipv6Network = (ip: string): string =>
+  `${ipaddr.IPv6.networkAddressFromCIDR(`${ip}/64`).toRFC5952String()}/64`
+
 export const getClientIp = (req: IncomingMessage): string => {
   const realIp = header(req, 'x-real-ip')?.trim()
   const ip = realIp && isIP(realIp) ? realIp : req.socket.remoteAddress
