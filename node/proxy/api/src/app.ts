@@ -19,6 +19,7 @@ import { Ofac } from './ofac'
 import { TokenMetadata } from './tokenMetadata'
 import { Rfox } from './rfox'
 import { Onramper, onramperCors } from './onramper'
+import { Banxa, banxaCors } from './banxa'
 
 const PORT = process.env.PORT ?? 3000
 const COINCAP_API_KEY = process.env.COINCAP_API_KEY
@@ -39,6 +40,7 @@ const main = async () => {
   app.set('case sensitive routing', true)
 
   app.use('/api/v1/onramper/sign', onramperCors)
+  app.use('/api/v1/banxa', banxaCors)
 
   app.use(...middleware.common())
 
@@ -130,6 +132,10 @@ const main = async () => {
 
   const onramper = new Onramper(logger)
   app.post('/api/v1/onramper/sign', onramper.handler.bind(onramper))
+
+  const banxa = new Banxa(logger)
+  app.get('/api/v1/banxa/quotes/:action(buy|sell)', banxa.quoteHandler.bind(banxa))
+  app.post('/api/v1/banxa/orders/:action(buy|sell)', banxa.orderHandler.bind(banxa))
 
   // redirect any unmatched routes to docs
   app.get('/', async (_, res) => {
