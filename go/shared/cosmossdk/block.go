@@ -7,7 +7,13 @@ import (
 	"github.com/pkg/errors"
 )
 
-const latestBlockStaleAfter = 5 * time.Minute
+const (
+	monitorInterval    = 30 * time.Second
+	latestStaleAfter   = time.Minute
+	rpcLiveWithin      = 2 * latestStaleAfter
+	wsStallLimit       = 5 * time.Minute
+	upstreamStallLimit = 15 * time.Minute
+)
 
 type ResultBlock struct {
 	Height int64     `json:"height"`
@@ -25,6 +31,8 @@ type BlockService struct {
 	m                sync.RWMutex
 	httpClient       BlockFetcher
 	latestAdvancedAt time.Time
+	wsHeight         int
+	wsAdvancedAt     time.Time
 }
 
 func NewBlockService(httpClient BlockFetcher) (*BlockService, error) {
@@ -33,30 +41,47 @@ func NewBlockService(httpClient BlockFetcher) (*BlockService, error) {
 		httpClient: httpClient,
 	}
 
-	result, err := s.httpClient.GetBlock(nil)
+	block, err := s.fetchLatest()
 	if err != nil {
-		return nil, errors.WithStack(err)
+		return nil, err
 	}
 
-	block := &BlockResponse{
-		Height:    int(result.Height),
-		Hash:      result.Hash,
-		Timestamp: int(result.Time.Unix()),
-	}
-
-	s.WriteBlock(block, true)
+	s.writeBlock(block, true)
+	s.wsAdvancedAt = time.Now()
 
 	return s, nil
 }
 
-func (s *BlockService) WriteBlock(block *BlockResponse, latest bool) {
+func newBlockResponse(result *ResultBlock) *BlockResponse {
+	return &BlockResponse{
+		Height:    int(result.Height),
+		Hash:      result.Hash,
+		Timestamp: int(result.Time.Unix()),
+	}
+}
+
+func (s *BlockService) WriteWSBlock(block *BlockResponse) {
 	s.m.Lock()
+	s.writeBlockLocked(block, true)
+	if block.Height > s.wsHeight {
+		s.wsHeight = block.Height
+		s.wsAdvancedAt = time.Now()
+	}
+	s.m.Unlock()
+}
+
+func (s *BlockService) writeBlock(block *BlockResponse, latest bool) {
+	s.m.Lock()
+	s.writeBlockLocked(block, latest)
+	s.m.Unlock()
+}
+
+func (s *BlockService) writeBlockLocked(block *BlockResponse, latest bool) {
 	if latest && (s.latest == nil || block.Height > s.latest.Height) {
 		s.latest = block
 		s.latestAdvancedAt = time.Now()
 	}
 	s.blocks[block.Height] = block
-	s.m.Unlock()
 }
 
 func (s *BlockService) LatestHeight() int {
@@ -83,35 +108,74 @@ func (s *BlockService) GetBlock(height int) (*BlockResponse, error) {
 		return nil, errors.WithStack(err)
 	}
 
-	block := &BlockResponse{
-		Height:    int(result.Height),
-		Hash:      result.Hash,
-		Timestamp: int(result.Time.Unix()),
-	}
+	block := newBlockResponse(result)
 
-	s.WriteBlock(block, false)
+	s.writeBlock(block, false)
 
 	return block, nil
 }
 
+func (s *BlockService) fetchLatest() (*BlockResponse, error) {
+	result, err := s.httpClient.GetBlock(nil)
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+
+	return newBlockResponse(result), nil
+}
+
+// MonitorLatest keeps the latest block fresh over rpc while the websocket recovers, and reports an error once recovery has failed
 func (s *BlockService) MonitorLatest(errChan chan<- error) {
-	ticker := time.NewTicker(latestBlockStaleAfter / 10)
+	ticker := time.NewTicker(monitorInterval)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		s.m.RLock()
-		height, advancedAt := s.latest.Height, s.latestAdvancedAt
-		s.m.RUnlock()
+		if err := s.checkLatest(); err != nil {
+			select {
+			case errChan <- err:
+			default:
+			}
 
-		if time.Since(advancedAt) < latestBlockStaleAfter {
-			continue
+			return
 		}
-
-		select {
-		case errChan <- errors.Errorf("latest block height %d has not advanced since %s", height, advancedAt.Format(time.RFC3339)):
-		default:
-		}
-
-		return
 	}
+}
+
+func (s *BlockService) checkLatest() error {
+	s.m.RLock()
+	latestStale := time.Since(s.latestAdvancedAt) >= latestStaleAfter
+	s.m.RUnlock()
+
+	if latestStale {
+		block, err := s.fetchLatest()
+		if err != nil {
+			logger.Errorf("failed to refresh latest block: %+v", err)
+		} else {
+			s.writeBlock(block, true)
+		}
+	}
+
+	s.m.RLock()
+	height, latestAdvancedAt := s.latest.Height, s.latestAdvancedAt
+	wsHeight, wsAdvancedAt := s.wsHeight, s.wsAdvancedAt
+	s.m.RUnlock()
+
+	latestAge, wsAge := time.Since(latestAdvancedAt), time.Since(wsAdvancedAt)
+
+	if wsAge < wsStallLimit {
+		return nil
+	}
+
+	if height > wsHeight && latestAge < rpcLiveWithin {
+		return errors.Errorf("websocket stalled at block %d since %s while rpc is at block %d", wsHeight, wsAdvancedAt.Format(time.RFC3339), height)
+	}
+
+	err := errors.Errorf("upstream stalled at block %d since %s", height, latestAdvancedAt.Format(time.RFC3339))
+	if latestAge >= upstreamStallLimit {
+		return err
+	}
+
+	logger.Error(err)
+
+	return nil
 }

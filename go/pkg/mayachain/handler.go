@@ -56,7 +56,7 @@ func (h *Handler) WebsocketRegistrar() websocket.Registrar {
 	return h.WSClient
 }
 
-func (h *Handler) StartWebsocket() error {
+func (h *Handler) StartWebsocket() {
 	h.WSClient.BlockEventHandler(func(eventCache map[string]interface{}, blockHeader types.Header, blockEvents []cosmossdk.ABCIEvent, eventIndex int) (interface{}, []string, error) {
 		tx, err := GetTxFromBlockEvents(eventCache, blockHeader, blockEvents, eventIndex, h.BlockService.LatestHeight(), h.Denom, h.NativeFee)
 		if err != nil {
@@ -108,12 +108,7 @@ func (h *Handler) StartWebsocket() error {
 		return t, addrs, nil
 	})
 
-	err := h.WSClient.Start()
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	return nil
+	h.WSClient.Start()
 }
 
 func (h *Handler) StopWebsocket() {

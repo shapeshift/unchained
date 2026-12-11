@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/pkg/errors"
@@ -14,6 +15,8 @@ import (
 )
 
 var logger = log.WithoutFields()
+
+const rpcTimeout = 30 * time.Second
 
 type Config struct {
 	Bech32AddrPrefix  string
@@ -108,7 +111,7 @@ func NewHTTPClient(conf Config) (*HTTPClient, error) {
 	}
 
 	lcd := resty.New().SetBaseURL(lcdURL.String()).SetHeaders(lcdHeaders)
-	rpc := resty.New().SetBaseURL(rpcURL.String()).SetHeaders(rpcHeaders)
+	rpc := resty.New().SetBaseURL(rpcURL.String()).SetHeaders(rpcHeaders).SetTimeout(rpcTimeout)
 
 	c := &HTTPClient{
 		ctx:      context.Background(),

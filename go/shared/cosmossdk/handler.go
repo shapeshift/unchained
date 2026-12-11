@@ -10,7 +10,7 @@ import (
 
 type RouteHandler interface {
 	// WS
-	StartWebsocket() error
+	StartWebsocket()
 	StopWebsocket()
 	WebsocketRegistrar() websocket.Registrar
 
