@@ -3,6 +3,8 @@ import { ApiError } from '.'
 import axios, { CreateAxiosDefaults, isAxiosError } from 'axios'
 import axiosRetry, { isNetworkOrIdempotentRequestError } from 'axios-retry'
 import { IncomingMessage, STATUS_CODES } from 'http'
+import { isIP } from 'net'
+import ipaddr from 'ipaddr.js'
 import { BaseError as ViemError } from 'viem'
 
 const MAX_PAGE_SIZE = 100
@@ -12,9 +14,20 @@ const header = (req: IncomingMessage, name: string): string | undefined => {
   return Array.isArray(value) ? value[0] : value
 }
 
-// prefers the cloudflare client ip since the socket address is the railway proxy
-export const getClientIp = (req: IncomingMessage): string =>
-  header(req, 'cf-connecting-ip') ?? header(req, 'x-real-ip') ?? req.socket.remoteAddress ?? ''
+const canonicalIp = (ip: string): string => {
+  try {
+    const addr = ipaddr.process(ip)
+    return addr instanceof ipaddr.IPv6 ? addr.toRFC5952String() : addr.toString()
+  } catch {
+    return ''
+  }
+}
+
+export const getClientIp = (req: IncomingMessage): string => {
+  const realIp = header(req, 'x-real-ip')?.trim()
+  const ip = realIp && isIP(realIp) ? realIp : req.socket.remoteAddress
+  return ip ? canonicalIp(ip) : ''
+}
 
 // matches the moralis sdk error shape without depending on @moralisweb3/common-core directly
 const isMoralisError = (err: unknown): err is Error & { details?: { status?: number } } =>
