@@ -21,11 +21,10 @@ import (
 
 const (
 	writeWait        = 15 * time.Second
-	resetTimeout     = 30 * time.Second
 	subscribeTimeout = 10 * time.Second
 
-	// pongs don't extend the client's read deadline, so quiet connections are kept alive by the reset timer's resubscribe responses
-	readWait   = 2 * resetTimeout
+	// pongs don't extend the client's read deadline, so a connection with no events for readWait is redialed and resubscribed
+	readWait   = 60 * time.Second
 	pingPeriod = (readWait * 9) / 10
 )
 
@@ -38,7 +37,6 @@ type WSClient struct {
 	encoding     *params.EncodingConfig
 	errChan      chan<- error
 	m            sync.RWMutex
-	t            *time.Timer
 	txHandler    TxHandlerFunc
 	unhandledTxs map[int][]types.EventDataTx
 }
@@ -107,8 +105,6 @@ func (ws *WSClient) Start() error {
 		return errors.Wrap(err, "failed to subscribe")
 	}
 
-	ws.t = time.AfterFunc(resetTimeout, ws.reset)
-
 	go ws.listen()
 	go ws.blockService.MonitorLatest(ws.errChan)
 
@@ -148,11 +144,8 @@ func (ws *WSClient) subscribeWithTimeout(query string) error {
 	return ws.client.Subscribe(ctx, query)
 }
 
-func (ws *WSClient) reset() {
-	logger.Debugln("reset websocket")
-
-	ws.t.Stop()
-	defer ws.t.Reset(resetTimeout)
+func (ws *WSClient) resubscribe() {
+	logger.Debugln("resubscribe websocket")
 
 	ctx, cancel := context.WithTimeout(context.Background(), subscribeTimeout)
 	defer cancel()
@@ -162,7 +155,7 @@ func (ws *WSClient) reset() {
 	}
 
 	if err := ws.subscribe(); err != nil {
-		logger.Error(errors.Wrap(err, "failed to reset websocket"))
+		logger.Error(errors.Wrap(err, "failed to resubscribe websocket"))
 	}
 }
 
@@ -171,7 +164,7 @@ func (ws *WSClient) listen() {
 		if r.Error != nil {
 			// resubscribe if subscription is cancelled by the server for reason: client is not pulling messages fast enough
 			if r.Error.Code == -32000 {
-				ws.reset()
+				ws.resubscribe()
 				continue
 			}
 
@@ -188,10 +181,8 @@ func (ws *WSClient) listen() {
 		if result.Data != nil {
 			switch result.Data.(type) {
 			case types.EventDataTx:
-				ws.t.Reset(resetTimeout)
 				go ws.handleTx(result.Data.(types.EventDataTx))
 			case types.EventDataNewBlock:
-				ws.t.Reset(resetTimeout)
 				go ws.handleNewBlock(result.Data.(types.EventDataNewBlock))
 			default:
 				fmt.Printf("unsupported result type: %T", result.Data)
@@ -235,7 +226,7 @@ func (ws *WSClient) handleNewBlock(newBlock types.EventDataNewBlock) {
 	}
 
 	// write before draining unhandledTxs so handleTx can never queue a tx for an already drained block
-	ws.blockService.WriteBlock(b, true)
+	ws.blockService.WriteWSBlock(b)
 
 	// process any unhandled transactions
 	ws.m.Lock()
