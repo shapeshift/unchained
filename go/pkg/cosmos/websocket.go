@@ -34,6 +34,7 @@ type WSClient struct {
 	*websocket.Registry
 	blockService *cosmossdk.BlockService
 	client       *cometbft.WSClient
+	connector    *cosmossdk.Connector
 	encoding     *params.EncodingConfig
 	errChan      chan<- error
 	m            sync.RWMutex
@@ -78,6 +79,7 @@ func NewWebsocketClient(conf cosmossdk.Config, blockService *cosmossdk.BlockServ
 		Registry:     websocket.NewRegistry(),
 		blockService: blockService,
 		client:       client,
+		connector:    cosmossdk.NewConnector(client.Start, client.Stop),
 		encoding:     conf.Encoding.(*params.EncodingConfig),
 		errChan:      errChan,
 		unhandledTxs: make(map[int][]types.EventDataTx),
@@ -96,23 +98,28 @@ func NewWebsocketClient(conf cosmossdk.Config, blockService *cosmossdk.BlockServ
 	return ws, nil
 }
 
+// Start connects in the background so the api can serve while the websocket is unavailable
 func (ws *WSClient) Start() error {
-	if err := ws.client.Start(); err != nil {
-		return errors.Wrap(err, "failed to start websocket client")
-	}
-
-	if err := ws.subscribe(); err != nil {
-		return errors.Wrap(err, "failed to subscribe")
-	}
-
-	go ws.listen()
 	go ws.blockService.MonitorLatest(ws.errChan)
+	go ws.connect()
 
 	return nil
 }
 
+func (ws *WSClient) connect() {
+	if !ws.connector.Connect() {
+		return
+	}
+
+	if err := ws.subscribe(); err != nil {
+		logger.Error(errors.Wrap(err, "failed to subscribe"))
+	}
+
+	ws.listen()
+}
+
 func (ws *WSClient) Stop() {
-	if err := ws.client.Stop(); err != nil {
+	if err := ws.connector.Stop(); err != nil {
 		logger.Errorf("failed to stop the websocket client: %v", err)
 	}
 }
