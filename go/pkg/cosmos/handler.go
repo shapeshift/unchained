@@ -57,7 +57,7 @@ func (h *Handler) WebsocketRegistrar() websocket.Registrar {
 	return h.WSClient
 }
 
-func (h *Handler) StartWebsocket() error {
+func (h *Handler) StartWebsocket() {
 	h.WSClient.TxHandler(func(tx types.EventDataTx, block *cosmossdk.BlockResponse) (interface{}, []string, error) {
 		decodedTx, signingTx, err := DecodeTx(h.WSClient.EncodingConfig(), tx.Tx)
 		if err != nil {
@@ -89,12 +89,7 @@ func (h *Handler) StartWebsocket() error {
 		return t, addrs, nil
 	})
 
-	err := h.WSClient.Start()
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	return nil
+	h.WSClient.Start()
 }
 
 func (h *Handler) StopWebsocket() {

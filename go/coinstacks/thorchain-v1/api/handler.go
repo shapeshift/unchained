@@ -2,7 +2,6 @@ package api
 
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/pkg/errors"
 	"github.com/shapeshift/unchained/pkg/thorchain"
 	"github.com/shapeshift/unchained/shared/api"
 	"github.com/shapeshift/unchained/shared/cosmossdk"
@@ -12,13 +11,8 @@ type Handler struct {
 	*thorchain.Handler
 }
 
-func (h *Handler) StartWebsocket() error {
-	err := h.WSClient.Start()
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	return nil
+func (h *Handler) StartWebsocket() {
+	h.WSClient.Start()
 }
 
 // Contains info about the running coinstack

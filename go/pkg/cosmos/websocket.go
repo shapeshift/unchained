@@ -99,11 +99,9 @@ func NewWebsocketClient(conf cosmossdk.Config, blockService *cosmossdk.BlockServ
 }
 
 // Start connects in the background so the api can serve while the websocket is unavailable
-func (ws *WSClient) Start() error {
+func (ws *WSClient) Start() {
 	go ws.blockService.MonitorLatest(ws.errChan)
 	go ws.connect()
-
-	return nil
 }
 
 func (ws *WSClient) connect() {

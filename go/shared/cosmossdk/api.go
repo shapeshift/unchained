@@ -54,9 +54,7 @@ func New(handler RouteHandler, manager *websocket.Manager, server *http.Server) 
 func (a *API) Serve(errChan chan<- error) {
 	logger.Info("serving application")
 
-	if err := a.handler.StartWebsocket(); err != nil {
-		errChan <- errors.Wrap(err, "error starting websocket")
-	}
+	a.handler.StartWebsocket()
 
 	go a.manager.Start()
 
