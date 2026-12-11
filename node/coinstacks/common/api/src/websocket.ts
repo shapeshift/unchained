@@ -1,10 +1,10 @@
 import { IncomingMessage, Server as HttpServer } from 'http'
-import ipaddr from 'ipaddr.js'
 import { Logger } from '@shapeshiftoss/logger'
 import { AddressSubscriptionClient, BaseConnectionHandler } from '@shapeshiftoss/websocket'
+import { isIP } from 'net'
 import WebSocket, { Server } from 'ws'
 import { Registry, SubscriptionLimitError } from './registry'
-import { getClientIp } from './utils'
+import { getClientIp, ipv6Network } from './utils'
 
 // max client message size (ws default is 100 MiB)
 const WS_MAX_PAYLOAD = 512 * 1024
@@ -12,18 +12,9 @@ const WS_MAX_PAYLOAD = 512 * 1024
 const MAX_CONNECTIONS_PER_IP = 16
 const MAX_SUBSCRIPTION_ID_LENGTH = 128
 
-// groups ipv6 clients by /64, since a single host is typically assigned a whole /64
 const ipKey = (req: IncomingMessage): string => {
   const ip = getClientIp(req)
-  if (!ipaddr.isValid(ip)) return ip
-
-  const addr = ipaddr.process(ip)
-  if (addr.kind() === 'ipv4') return addr.toString()
-
-  return (addr as ipaddr.IPv6).parts
-    .slice(0, 4)
-    .map((part) => part.toString(16))
-    .join(':')
+  return isIP(ip) === 6 ? ipv6Network(ip) : ip
 }
 
 export const createWebsocketServer = (server: HttpServer): Server => {

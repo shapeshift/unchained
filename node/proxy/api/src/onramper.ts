@@ -1,9 +1,9 @@
 import { createHash, createPrivateKey, KeyObject, randomUUID, sign } from 'crypto'
-import cors from 'cors'
-import { NextFunction, Request, Response } from 'express'
+import { Request, Response } from 'express'
 import { isValidAddress } from '@shapeshiftoss/address-validation'
 import { getClientIp } from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
+import { appOriginCors, isAppOrigin } from './appOrigin'
 import { isRecord } from './utils'
 
 const ONRAMPER_API_KEY = process.env.ONRAMPER_API_KEY
@@ -15,12 +15,6 @@ if (!ONRAMPER_PRIVATE_KEY) throw new Error('ONRAMPER_PRIVATE_KEY env var not set
 const WIDGET_URL = 'https://buy.onramper.com'
 const SIGNED_URL_TTL_MS = 5 * 60_000
 const EMPTY_BODY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
-
-// only our own frontends may request signed links or receive their redirects
-const SHAPESHIFT_ORIGIN = /^https:\/\/([a-z0-9-]+\.)*shapeshift\.com$/i
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|([a-z0-9-]+\.)+localhost)(:\d+)?$/i
-
-const isAppOrigin = (origin: string): boolean => SHAPESHIFT_ORIGIN.test(origin) || LOCAL_ORIGIN.test(origin)
 
 type Wallet = {
   chainId: string
@@ -110,17 +104,7 @@ const parseCheckout = (body: unknown): Checkout => {
   return checkout
 }
 
-const appCors = cors({ origin: true, methods: ['POST'], maxAge: 600 })
-
-// mounted ahead of the global open cors(), which would otherwise answer preflights from any origin
-export const onramperCors = (req: Request, res: Response, next: NextFunction): void => {
-  const origin = req.headers.origin
-  if (origin !== undefined && !isAppOrigin(origin)) {
-    res.status(403).json({ error: 'Origin not allowed' })
-    return
-  }
-  appCors(req, res, next)
-}
+export const onramperCors = appOriginCors(['POST'])
 
 const loadPrivateKey = (pem: string): KeyObject => {
   const key = createPrivateKey(pem.replace(/\\n/g, '\n'))

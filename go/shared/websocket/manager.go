@@ -80,18 +80,9 @@ func (m *Manager) release(key string) {
 
 // ipKey groups ipv6 clients by /64, since a single host is typically assigned a whole /64
 func ipKey(ip string) string {
-	if host, _, err := net.SplitHostPort(ip); err == nil {
-		ip = host
-	}
-
-	parsed := net.ParseIP(ip)
-	if parsed == nil {
-		return ip
-	}
-
-	if parsed.To4() == nil {
+	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
 		return parsed.Mask(net.CIDRMask(64, 128)).String()
 	}
 
-	return parsed.String()
+	return ip
 }

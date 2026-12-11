@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -63,17 +64,19 @@ func Logger() mux.MiddlewareFunc {
 	}
 }
 
-// ClientIP prefers the cloudflare client ip since RemoteAddr is the railway proxy
+// ClientIP trusts only X-Real-IP, which railway's edge overwrites with the client it saw (unwrapping cloudflare itself)
 func ClientIP(r *http.Request) string {
-	if ip := r.Header.Get("CF-Connecting-IP"); ip != "" {
-		return ip
+	ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP")))
+	if ip == nil {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		ip = net.ParseIP(host)
 	}
 
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
-		return ip
+	if ip == nil {
+		return ""
 	}
 
-	return r.RemoteAddr
+	return ip.String()
 }
 
 func origin(r *http.Request) string {
