@@ -32,6 +32,7 @@ export abstract class BaseWebsocketClient {
   protected resetTimeout?: NodeJS.Timeout
   protected retryCount = 0
   protected logger: Logger
+  private disconnected = false
 
   protected readonly pingInterval: number
   protected readonly retryAttempts: number
@@ -50,6 +51,7 @@ export abstract class BaseWebsocketClient {
   }
 
   protected connect(): void {
+    if (this.disconnected) return
     if (this.socket?.readyState === WebSocket.OPEN) return
 
     this.socket = new WebSocket(this.url, { handshakeTimeout: 5000 })
@@ -74,10 +76,22 @@ export abstract class BaseWebsocketClient {
     }
   }
 
-  private close(code: number): void {
+  disconnect(): void {
+    this.disconnected = true
+    this.clearTimers()
+    this.socket?.close(1000)
+  }
+
+  private clearTimers(): void {
     this.interval && clearInterval(this.interval)
     this.pingTimeout && clearTimeout(this.pingTimeout)
     this.resetTimeout && clearTimeout(this.resetTimeout)
+  }
+
+  private close(code: number): void {
+    this.clearTimers()
+
+    if (this.disconnected) return
 
     if (++this.retryCount >= this.retryAttempts && this.retryAttempts !== 0) {
       throw new Error('failed to reconnect')
