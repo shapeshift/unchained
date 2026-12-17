@@ -1,9 +1,8 @@
 import express from 'express'
 import { join } from 'path'
 import swaggerUi from 'swagger-ui-express'
-import { middleware } from '@shapeshiftoss/common-api'
+import { createWebsocketServer, middleware } from '@shapeshiftoss/common-api'
 import { Logger } from '@shapeshiftoss/logger'
-import { Server } from 'ws'
 import { RegisterRoutes } from './routes'
 import { CoinGecko } from './coingecko'
 import { Zerion } from './zerion'
@@ -150,7 +149,7 @@ const main = async () => {
     logger,
   })
 
-  const wsServer = new Server({ server })
+  const wsServer = createWebsocketServer(server)
 
   wsServer.on('connection', (connection) => {
     MarketDataConnectionHandler.start(connection, coincap, logger)
