@@ -125,7 +125,7 @@ export class Onramper {
     const fields = new URLSearchParams({
       apiKey: ONRAMPER_API_KEY as string,
       endUserIpHash: createHash('sha256').update(clientIp).digest('hex'),
-      isAddressEditable: 'true',
+      isAddressEditable: checkout.wallet ? 'false' : 'true',
       mode: checkout.action,
       defaultCrypto: checkout.crypto,
       onlyCryptos: checkout.crypto,
