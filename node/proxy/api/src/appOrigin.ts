@@ -10,7 +10,7 @@ export const appOriginCors = (methods: string[]): RequestHandler => {
   const appCors = cors({ origin: true, methods, maxAge: 600 })
   return (req: Request, res: Response, next: NextFunction): void => {
     const origin = req.headers.origin
-    if (origin !== undefined && !isAppOrigin(origin)) {
+    if (!origin || !isAppOrigin(origin)) {
       res.status(403).json({ error: 'Origin not allowed' })
       return
     }
