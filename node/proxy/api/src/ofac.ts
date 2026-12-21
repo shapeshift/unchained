@@ -1,5 +1,7 @@
 import axios from 'axios'
-import { XMLParser } from 'fast-xml-parser'
+import type { Readable } from 'node:stream'
+import { setImmediate } from 'node:timers/promises'
+import { SaxesParser, type SaxesTagNS } from 'saxes'
 import { Logger } from '@shapeshiftoss/logger'
 import { isValidAddress, isValidEvmAddress, normalizeAddress } from '@shapeshiftoss/address-validation'
 
@@ -736,8 +738,16 @@ export class Ofac {
   }
 
   private async fetchAndParseOfacList(): Promise<Set<string>> {
-    const { data } = await axios.get<string>(OFAC_SDN_URL, { responseType: 'text' })
-    const addresses = this.parseXml(data)
+    const { data, status } = await axios.get<Readable>(OFAC_SDN_URL, {
+      responseType: 'stream',
+      validateStatus: () => true,
+    })
+    // Never publish a partial download, even if it happens to contain valid XML.
+    if (status !== 200) {
+      data.destroy()
+      throw new Error(`Unexpected OFAC feed status: ${status}`)
+    }
+    const addresses = await this.parseXml(data)
 
     for (const address of ADDITIONAL_SANCTIONED_ADDRESSES) {
       const screeningKey = toScreeningKey(address)
@@ -747,83 +757,64 @@ export class Ofac {
     return addresses
   }
 
-  private parseXml(xmlData: string): Set<string> {
+  private async parseXml(stream: Readable): Promise<Set<string>> {
+    const parser = new SaxesParser({ xmlns: true, position: false })
     const addresses = new Set<string>()
+    const digitalTypes = new Set<string>()
+    const featurePath = 'Sanctions/DistinctParties/DistinctParty/Profile/Feature'
+    const path: string[] = []
+    let digitalFeature = false
+    let text = ''
 
-    const parser = new XMLParser({
-      ignoreAttributes: false,
-      attributeNamePrefix: '@_',
-      removeNSPrefix: true,
-      numberParseOptions: { hex: false, leadingZeros: false, eNotation: false },
+    const attribute = (tag: SaxesTagNS, name: string) =>
+      Object.values(tag.attributes)
+        .find((attr) => attr.local === name)
+        ?.value.trim()
+
+    parser.on('opentag', (tag) => {
+      path.push(tag.local)
+      text = ''
+      if (tag.local === 'Feature' && path.join('/') === featurePath) {
+        // The advanced feed defines the feature types before listing the parties.
+        if (!digitalTypes.size) throw new Error('Missing digital currency feature types in OFAC XML')
+        digitalFeature = digitalTypes.has(attribute(tag, 'FeatureTypeID') ?? '')
+      }
     })
 
-    const result = parser.parse(xmlData)
-
-    const sanctions = result?.Sanctions
-    if (!sanctions) throw new Error('No Sanctions element found in OFAC XML')
-
-    const featureTypeIds = new Map<number, string>()
-    const referenceValueSets = sanctions.ReferenceValueSets
-
-    if (referenceValueSets?.FeatureTypeValues?.FeatureType) {
-      const featureTypes = Array.isArray(referenceValueSets.FeatureTypeValues.FeatureType)
-        ? referenceValueSets.FeatureTypeValues.FeatureType
-        : [referenceValueSets.FeatureTypeValues.FeatureType]
-
-      for (const featureType of featureTypes) {
-        const name = String(featureType['#text'] ?? featureType ?? '')
-
-        if (name.includes('Digital Currency Address')) {
-          const id = parseInt(featureType['@_ID'], 10)
-          if (!isNaN(id)) featureTypeIds.set(id, name)
-        }
-      }
+    const appendText = (value: string) => {
+      if (digitalFeature || path[path.length - 1] === 'FeatureType') text += value
     }
-
-    if (featureTypeIds.size === 0) throw new Error('No Digital Currency Address feature types found')
-
-    const parties = sanctions.DistinctParties?.DistinctParty
-    if (!parties) throw new Error('No DistinctParty entries found')
-
-    const partyList = Array.isArray(parties) ? parties : [parties]
-
-    for (const party of partyList) {
-      const profiles = party.Profile
-      if (!profiles) continue
-
-      const profileList = Array.isArray(profiles) ? profiles : [profiles]
-
-      for (const profile of profileList) {
-        const features = profile.Feature
-        if (!features) continue
-
-        const featureList = Array.isArray(features) ? features : [features]
-
-        for (const feature of featureList) {
-          const featureTypeId = parseInt(feature['@_FeatureTypeID'], 10)
-          if (!featureTypeIds.has(featureTypeId)) continue
-
-          const featureVersions = feature.FeatureVersion
-          if (!featureVersions) continue
-
-          const featureVersionList = Array.isArray(featureVersions) ? featureVersions : [featureVersions]
-
-          for (const featureVersion of featureVersionList) {
-            const versionDetails = featureVersion.VersionDetail
-            if (!versionDetails) continue
-
-            const detailList = Array.isArray(versionDetails) ? versionDetails : [versionDetails]
-
-            for (const detail of detailList) {
-              const addr = typeof detail === 'string' ? detail : detail['#text']
-              const screeningKey = typeof addr === 'string' ? toScreeningKey(addr.trim()) : undefined
-              if (screeningKey) addresses.add(screeningKey)
-            }
-          }
-        }
+    parser.on('text', appendText)
+    parser.on('cdata', appendText)
+    parser.on('closetag', (tag) => {
+      if (
+        tag.local === 'FeatureType' &&
+        path.join('/') === 'Sanctions/ReferenceValueSets/FeatureTypeValues/FeatureType'
+      ) {
+        const id = attribute(tag, 'ID')
+        if (id && text.includes('Digital Currency Address')) digitalTypes.add(id)
       }
-    }
+      if (
+        digitalFeature &&
+        tag.local === 'VersionDetail' &&
+        path.join('/') === `${featurePath}/FeatureVersion/VersionDetail`
+      ) {
+        const key = toScreeningKey(text.trim())
+        if (key) addresses.add(key)
+      }
+      if (tag.local === 'Feature') digitalFeature = false
+      text = ''
+      path.pop()
+    })
 
+    // Yield even when the download is already buffered so refreshes keep serving requests.
+    for await (const chunk of stream.setEncoding('utf8')) {
+      parser.write(chunk)
+      await setImmediate()
+    }
+    parser.close()
+
+    if (!addresses.size) throw new Error('No screening addresses found in OFAC XML')
     return addresses
   }
 
