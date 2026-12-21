@@ -1,14 +1,18 @@
 MODULES := $(shell find . -name go.mod -not -path './vendor/*' -exec dirname {} \;)
-COINSTACKS := $(filter ./coinstacks/%,$(MODULES))
+GENERATORS := $(patsubst ./coinstacks/%,generate-%,$(filter ./coinstacks/%,$(MODULES)))
 MAKEFLAGS += --no-print-directory
 GOPATH=$(firstword $(subst :, ,$(shell go env GOPATH)))
 
-.PHONY: all build clean generate install lint tidy
+.PHONY: all build clean generate install lint tidy $(GENERATORS)
 
 all: install generate
 
 generate:
-	@for cs in $(COINSTACKS); do $(MAKE) -C $$cs install generate & done; wait
+	@$(MAKE) -j $(GENERATORS)
+
+$(GENERATORS): generate-%:
+	@$(MAKE) -C coinstacks/$* install
+	@$(MAKE) -C coinstacks/$* generate
 
 install:
 	go install gotest.tools/gotestsum@v1.13.0
