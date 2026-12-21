@@ -15,7 +15,7 @@
     "@shapeshiftoss/address-validation": "^1.1.0",
     "@shapeshiftoss/common-api": "^10.0.0",
     "bottleneck": "^2.19.5",
-    "fast-xml-parser": "^4.3.0",
+    "fast-xml-parser": "^5.12.1",
     "lru-cache": "^10.0.1"
   }
 }
