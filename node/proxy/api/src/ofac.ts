@@ -754,7 +754,7 @@ export class Ofac {
       ignoreAttributes: false,
       attributeNamePrefix: '@_',
       removeNSPrefix: true,
-      numberParseOptions: { hex: false, leadingZeros: false },
+      numberParseOptions: { hex: false, leadingZeros: false, eNotation: false },
     })
 
     const result = parser.parse(xmlData)
