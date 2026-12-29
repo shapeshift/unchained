@@ -12,6 +12,7 @@ import { Fynd } from './fynd'
 import { Kyber } from './kyber'
 import { Symbiosis } from './symbiosis'
 import { Across } from './across'
+import { Rift } from './rift'
 import { MarketDataConnectionHandler } from './marketData'
 import { CoincapWebsocketClient } from './coincap'
 import { Ofac } from './ofac'
@@ -120,6 +121,13 @@ const main = async () => {
     across.handler.bind(across)
   )
   app.get('/api/v1/across/v1/transfers/:orderId(0x[0-9a-fA-F]{64})', across.handler.bind(across))
+
+  const rift = new Rift(logger)
+  app.post(['/api/v1/rift/quote', '/api/v1/rift/order'], rift.handler.bind(rift))
+  app.get(
+    '/api/v1/rift/order/:orderId([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})',
+    rift.handler.bind(rift)
+  )
 
   const tokenMetadata = new TokenMetadata()
   app.get('/api/v1/tokens/metadata', tokenMetadata.handler.bind(tokenMetadata))

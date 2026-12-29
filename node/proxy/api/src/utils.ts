@@ -38,9 +38,14 @@ export const createUpstreamClient = (config: CreateAxiosDefaults = {}): AxiosIns
   })
 
 // Express routes HEAD to GET handlers, so anything but POST is forwarded as GET
-export const forwardRequest = (client: AxiosInstance, req: Request, url: string): Promise<AxiosResponse<Buffer>> => {
+export const forwardRequest = (
+  client: AxiosInstance,
+  req: Request,
+  url: string,
+  timeout?: number
+): Promise<AxiosResponse<Buffer>> => {
   const isPost = req.method === 'POST'
-  return client.request({ method: isPost ? 'POST' : 'GET', url, data: isPost ? req.body : undefined })
+  return client.request({ method: isPost ? 'POST' : 'GET', url, data: isPost ? req.body : undefined, timeout })
 }
 
 export const forwardResponse = (
